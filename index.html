@@ -10,12 +10,14 @@
       --background: #07101d;
       --foreground: #f1f5f9;
       --card: #0d1829;
+      --card-border: #23354f;
       --secondary: #162338;
       --secondary-foreground: #e2e8f0;
       --muted-foreground: #94a3b8;
       --border: #23354f;
       --primary: #f5b441;
       --primary-foreground: #09111f;
+      --accent: #38bdf8;
       --success: #10b981;
       --warning: #f59e0b;
       --error: #f43f5e;
@@ -58,6 +60,89 @@
     button:active:not(:disabled) { transform: scale(0.97); }
     .q-tip { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; margin-left: 2px; border-radius: 9999px; font-size: 9.5px; font-weight: 800; line-height: 1; color: #93c5fd; background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.45); cursor: help; vertical-align: middle; flex-shrink: 0; }
     .q-tip:hover { background: rgba(56, 189, 248, 0.32); color: #ffffff; transform: scale(1.1); }
+    #modal-card, #glossary-pop > div { background-color: var(--card); color: var(--foreground); }
+    input, textarea, select { color: var(--foreground); }
+
+    /* 라이트모드 전용 고대비 가독성 보정 (지구본 위 다크 오버레이 #globe-stage 제외) */
+    @media (prefers-color-scheme: light) {
+      :root:not(.force-dark) {
+        --background: #f1f5f9;
+        --foreground: #0f172a;
+        --card: #ffffff;
+        --card-border: #cbd5e1;
+        --secondary: #e2e8f0;
+        --secondary-foreground: #0f172a;
+        --muted-foreground: #475569;
+        --border: #cbd5e1;
+        --primary: #d97706;
+        --primary-foreground: #ffffff;
+        --accent: #0369a1;
+        --success: #047857;
+        --warning: #b45309;
+        --error: #be123c;
+      }
+    }
+    html.force-light {
+      --background: #f1f5f9 !important;
+      --foreground: #0f172a !important;
+      --card: #ffffff !important;
+      --card-border: #cbd5e1 !important;
+      --secondary: #e2e8f0 !important;
+      --secondary-foreground: #0f172a !important;
+      --muted-foreground: #475569 !important;
+      --border: #cbd5e1 !important;
+      --primary: #d97706 !important;
+      --primary-foreground: #ffffff !important;
+      --accent: #0369a1 !important;
+      --success: #047857 !important;
+      --warning: #b45309 !important;
+      --error: #be123c !important;
+    }
+    html.force-dark {
+      --background: #07101d !important;
+      --foreground: #f1f5f9 !important;
+      --card: #0d1829 !important;
+      --card-border: #23354f !important;
+      --secondary: #162338 !important;
+      --secondary-foreground: #e2e8f0 !important;
+      --muted-foreground: #94a3b8 !important;
+      --border: #23354f !important;
+      --primary: #f5b441 !important;
+      --primary-foreground: #09111f !important;
+      --accent: #38bdf8 !important;
+      --success: #10b981 !important;
+      --warning: #f59e0b !important;
+      --error: #f43f5e !important;
+    }
+    body.is-light :is(header, #pane-left, #pane-right, #mobile-sheet, #mobile-nav, #news-ticker, #modal-root, #glossary-pop) .text-sky-200,
+    body.is-light :is(header, #pane-left, #pane-right, #mobile-sheet, #mobile-nav, #news-ticker, #modal-root, #glossary-pop) .text-sky-300,
+    body.is-light :is(header, #pane-left, #pane-right, #mobile-sheet, #mobile-nav, #news-ticker, #modal-root, #glossary-pop) .text-sky-400 { color: #0369a1 !important; }
+    body.is-light :is(header, #pane-left, #pane-right, #mobile-sheet, #mobile-nav, #news-ticker, #modal-root, #glossary-pop) .text-amber-200,
+    body.is-light :is(header, #pane-left, #pane-right, #mobile-sheet, #mobile-nav, #news-ticker, #modal-root, #glossary-pop) .text-amber-300,
+    body.is-light :is(header, #pane-left, #pane-right, #mobile-sheet, #mobile-nav, #news-ticker, #modal-root, #glossary-pop) .text-amber-400 { color: #b45309 !important; }
+    body.is-light :is(header, #pane-left, #pane-right, #mobile-sheet, #mobile-nav, #news-ticker, #modal-root, #glossary-pop) .text-emerald-200,
+    body.is-light :is(header, #pane-left, #pane-right, #mobile-sheet, #mobile-nav, #news-ticker, #modal-root, #glossary-pop) .text-emerald-300,
+    body.is-light :is(header, #pane-left, #pane-right, #mobile-sheet, #mobile-nav, #news-ticker, #modal-root, #glossary-pop) .text-emerald-400 { color: #047857 !important; }
+    body.is-light :is(header, #pane-left, #pane-right, #mobile-sheet, #mobile-nav, #news-ticker, #modal-root, #glossary-pop) .text-rose-200,
+    body.is-light :is(header, #pane-left, #pane-right, #mobile-sheet, #mobile-nav, #news-ticker, #modal-root, #glossary-pop) .text-rose-300,
+    body.is-light :is(header, #pane-left, #pane-right, #mobile-sheet, #mobile-nav, #news-ticker, #modal-root, #glossary-pop) .text-rose-400 { color: #be123c !important; }
+    body.is-light #v-cred { color: #0369a1 !important; }
+    body.is-light :is(header, #pane-left, #pane-right, #mobile-sheet, #mobile-nav, #news-ticker, #modal-root, #glossary-pop) .q-tip {
+      color: #0369a1 !important; background: rgba(2, 132, 199, 0.14) !important; border-color: rgba(2, 132, 199, 0.5) !important;
+    }
+    body.is-light :is(header, #pane-left, #pane-right, #mobile-sheet, #mobile-nav, #news-ticker, #modal-root, #glossary-pop) .q-tip:hover {
+      background: rgba(2, 132, 199, 0.25) !important; color: #0c4a6e !important;
+    }
+    body.is-light :is(header, #pane-left, #pane-right, #mobile-sheet, #mobile-nav, #news-ticker, #modal-root, #glossary-pop) .newspaper-card {
+      background: linear-gradient(180deg, rgba(15,23,42,0.02) 0%, rgba(15,23,42,0.06) 100%);
+    }
+    body.is-light #modal-card, body.is-light #glossary-pop > div {
+      background-color: #ffffff !important; color: #0f172a !important;
+    }
+    body.is-light :is(#pane-left, #pane-right, #mobile-sheet, #modal-root) .bg-sky-500.text-slate-950,
+    body.is-light :is(#pane-left, #pane-right, #mobile-sheet, #modal-root) .bg-emerald-500.text-slate-950 {
+      color: #ffffff !important;
+    }
   </style>
 </head>
 <body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0 select-none flex flex-col h-full w-full overflow-hidden">
@@ -81,6 +166,7 @@
         <button id="btn-cabinet" class="relative px-1.5 sm:px-2 py-1 rounded-md bg-[var(--secondary)] border border-sky-500/45 text-[11px] sm:text-xs font-bold text-sky-300" title="4인 AI 수석 참모실">🧠 참모<span id="dot-advisor" class="hidden nav-dot absolute -top-1 -right-1 w-2 h-2 rounded-full bg-rose-500"></span></button>
         <button id="btn-bgm" class="px-1.5 py-1 rounded-md bg-[var(--secondary)] border border-sky-400/50 text-[11px] sm:text-xs" title="배경음악(BGM) 켜기/끄기">🎵</button>
         <button id="btn-sound" class="px-1.5 py-1 rounded-md bg-[var(--secondary)] border border-[var(--border)] text-[11px] sm:text-xs" title="BGM·효과음 믹서 및 볼륨 설정">🔊</button>
+        <button id="btn-theme" class="px-1.5 py-1 rounded-md bg-[var(--secondary)] border border-[var(--border)] text-[11px] sm:text-xs" title="라이트/다크 테마 전환">🌙</button>
         <span id="hud-date" class="num font-mono text-[11px] sm:text-xs font-semibold px-0.5 hidden sm:inline">2026-01-01</span>
         <div class="flex rounded-md border border-[var(--border)] overflow-hidden text-[11px] sm:text-xs font-bold">
           <button data-spd="0" class="spd-btn px-1.5 sm:px-2 py-1 bg-[var(--card)]">⏸</button>
@@ -1897,6 +1983,17 @@ function roleToAdvKey(roleTxt) {
   return 'dip';
 }
 
+function themeInk(col) {
+  if (!document.body.classList.contains('is-light')) return col;
+  const map = {
+    '#38bdf8': '#0369a1', '#7dd3fc': '#0369a1',
+    '#f5b441': '#b45309', '#fbbf24': '#b45309', '#f59e0b': '#b45309',
+    '#34d399': '#047857', '#10b981': '#047857',
+    '#fb7185': '#be123c', '#f43f5e': '#be123c'
+  };
+  return map[(col || '').toLowerCase()] || col;
+}
+
 function buildMarketSparklineSvg() {
   const arr = (state.marketHist && state.marketHist.length >= 2) ? state.marketHist : [{ oil: state.market.oil, vix: state.market.vix }, { oil: state.market.oil, vix: state.market.vix }];
   const w = 320, h = 44, pad = 6;
@@ -1908,15 +2005,16 @@ function buildMarketSparklineSvg() {
     }).join(' ');
     return `<polyline fill="none" stroke="${col}" stroke-width="1.8" points="${pts}" />`;
   };
+  const oilCol = themeInk('#f59e0b'), vixCol = themeInk('#f43f5e');
   return `
     <div class="px-2.5 py-1.5 rounded-lg bg-[var(--background)] border border-[var(--border)]">
       <div class="flex justify-between text-[10px] text-[var(--muted-foreground)] num font-mono mb-0.5">
         <span>글로벌 시황 추이 (최근 ${arr.length}구간)</span>
-        <span><span style="color:#f59e0b">●WTI $${state.market.oil}</span> · <span style="color:#f43f5e">●VIX ${state.market.vix}</span></span>
+        <span><span style="color:${oilCol}">●WTI $${state.market.oil}</span> · <span style="color:${vixCol}">●VIX ${state.market.vix}</span></span>
       </div>
       <svg viewBox="0 0 ${w} ${h}" class="w-full h-10">
-        ${line(arr.map(x => x.oil), 45, 145, '#f59e0b')}
-        ${line(arr.map(x => x.vix), 10, 55, '#f43f5e')}
+        ${line(arr.map(x => x.oil), 45, 145, oilCol)}
+        ${line(arr.map(x => x.vix), 10, 55, vixCol)}
       </svg>
     </div>`;
 }
@@ -1927,7 +2025,7 @@ function buildTrustGaugeSvg(trust) {
   const ang = Math.PI - ratio * Math.PI; // PI -> 0
   const cx = 56, cy = 48, r = 36;
   const nx = cx + Math.cos(ang) * (r - 6), ny = cy - Math.sin(ang) * (r - 6);
-  const col = t >= 40 ? '#10b981' : t >= 0 ? '#38bdf8' : t >= -35 ? '#f59e0b' : '#f43f5e';
+  const col = themeInk(t >= 40 ? '#10b981' : t >= 0 ? '#38bdf8' : t >= -35 ? '#f59e0b' : '#f43f5e');
   const lbl = t >= 60 ? '핵심 우방' : t >= 20 ? '우호 관계' : t > -20 ? '중립·실무' : t > -55 ? '긴장·마찰' : '적대 관계';
   return `
     <div class="flex flex-col items-center justify-center shrink-0">
@@ -1957,7 +2055,7 @@ window.openChiefOfStaffModal = (initialQ = '') => {
   const addrCd = Math.max(0, 90 - (state.daysElapsed - state.lastAddressDay));
   const trustBarHtml = Object.entries(ADVISOR_META).map(([k, m]) => {
     const tr = clamp(state.advisorTrust[k] ?? 72, 10, 100);
-    const tCol = tr <= 38 ? '#f43f5e' : tr <= 55 ? '#f59e0b' : m.col;
+    const tCol = themeInk(tr <= 38 ? '#f43f5e' : tr <= 55 ? '#f59e0b' : m.col);
     return `<div class="p-1.5 rounded-lg bg-[var(--background)] border border-[var(--border)] flex items-center gap-1.5">
       ${m.badge}
       <div class="min-w-0 flex-1">
@@ -1988,7 +2086,7 @@ window.openChiefOfStaffModal = (initialQ = '') => {
       <div class="font-bold text-[var(--muted-foreground)]">4인 참모 찬반 브리핑${initialQ ? ` (주제: "${initialQ}")` : ''}</div>
       ${debate.map(d => {
         const ak = roleToAdvKey(d.role);
-        return `<div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)] flex items-start gap-2">${ADVISOR_META[ak].badge}<div><strong style="color:${d.col}">${d.role}:</strong> "${d.text}"</div></div>`;
+        return `<div class="p-2 rounded-lg bg-[var(--background)] border border-[var(--border)] flex items-start gap-2">${ADVISOR_META[ak].badge}<div><strong style="color:${themeInk(d.col)}">${d.role}:</strong> "${d.text}"</div></div>`;
       }).join('')}
     </div>
     <div class="space-y-1.5 pt-1">
@@ -5912,9 +6010,69 @@ renderLegend();
 updateTopHud();
 selectCountry(state.playerIso, false);
 setSpeed(1);
+// 라이트/다크 모드 자동 감지 및 고대비 텍스트 보정 + 수동 테마 토글
+function syncThemeContrast() {
+  const html = document.documentElement;
+  let isLight = false;
+  if (html.classList.contains('force-light')) {
+    isLight = true;
+  } else if (html.classList.contains('force-dark')) {
+    isLight = false;
+  } else {
+    const hdr = document.getElementById('app-header');
+    const bg1 = getComputedStyle(document.body).backgroundColor || '';
+    const bg2 = hdr ? (getComputedStyle(hdr).backgroundColor || '') : '';
+    const m = bg1.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+    const m2 = bg2.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+    const pick = (m && (m[4] === undefined || parseFloat(m[4]) > 0.1)) ? m : ((m2 && (m2[4] === undefined || parseFloat(m2[4]) > 0.1)) ? m2 : null);
+    if (pick) {
+      const lum = 0.299 * (+pick[1]) + 0.587 * (+pick[2]) + 0.114 * (+pick[3]);
+      isLight = lum > 140;
+    } else if (window.matchMedia) {
+      isLight = window.matchMedia('(prefers-color-scheme: light)').matches;
+    }
+  }
+  document.body.classList.toggle('is-light', isLight);
+  const btn = document.getElementById('btn-theme');
+  if (btn) {
+    btn.textContent = isLight ? '☀️' : '🌙';
+    btn.title = isLight ? '다크 모드로 전환' : '라이트 모드로 전환';
+  }
+}
+function toggleAppTheme() {
+  const html = document.documentElement;
+  const currentlyLight = document.body.classList.contains('is-light');
+  html.classList.remove('force-light', 'force-dark');
+  const next = currentlyLight ? 'dark' : 'light';
+  html.classList.add(next === 'light' ? 'force-light' : 'force-dark');
+  try { localStorage.setItem('realpolitik_theme', next); } catch (e) {}
+  syncThemeContrast();
+  SFX.play('click');
+  showToast(next === 'light' ? '☀️ 라이트 모드 적용 (고대비 보정 활성)' : '🌙 다크 모드 적용', 'info');
+}
+(function initThemeContrast() {
+  try {
+    const saved = localStorage.getItem('realpolitik_theme');
+    if (saved === 'light') document.documentElement.classList.add('force-light');
+    else if (saved === 'dark') document.documentElement.classList.add('force-dark');
+  } catch (e) {}
+  const btn = document.getElementById('btn-theme');
+  if (btn) btn.onclick = toggleAppTheme;
+  syncThemeContrast();
+  setTimeout(syncThemeContrast, 150);
+  if (typeof MutationObserver !== 'undefined') {
+    new MutationObserver(syncThemeContrast).observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class', 'data-theme'] });
+  }
+  if (window.matchMedia) {
+    const mq = window.matchMedia('(prefers-color-scheme: light)');
+    if (mq.addEventListener) mq.addEventListener('change', syncThemeContrast);
+    else if (mq.addListener) mq.addListener(syncThemeContrast);
+  }
+})();
+
 function loop() { drawGlobe(); requestAnimationFrame(loop); }
 requestAnimationFrame(loop);
-window.addEventListener('themechange', drawGlobe);
+window.addEventListener('themechange', () => { syncThemeContrast(); drawGlobe(); });
   </script>
 </body>
 </html>
