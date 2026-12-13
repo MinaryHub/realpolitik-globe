@@ -2240,24 +2240,100 @@ function buildChronicleTimelineSvg(c) {
     </div>`;
 }
 
-// ---------------- 자동 저장 / 불러오기 (localStorage) ----------------
+// ---------------- 자동 저장 · 5개 멀티 프로젝트 슬롯 · JSON 파일 내보내기/불러오기 ----------------
+const SLOT_META_KEY = 'realpolitik_globe_slots_meta_v1';
+const SLOT_KEY_PREFIX = 'realpolitik_globe_slot_';
+const MAX_SAVE_SLOTS = 5;
+
+function buildSavePayload(customLabel = '') {
+  const pc = countries[state.playerIso];
+  const defLabel = pc ? `${pc.flag} ${pc.nameKo} (${fmtDate(state.dateMs)})` : `국정 프로젝트 (${fmtDate(state.dateMs)})`;
+  return {
+    v: 2,
+    meta: {
+      label: (customLabel || '').trim() || defLabel,
+      savedAt: Date.now(),
+      flag: pc ? pc.flag : '🌍',
+      nameKo: pc ? pc.nameKo : state.playerIso,
+      iso3: state.playerIso,
+      dateStr: fmtDate(state.dateMs),
+      gdpB: pc ? pc.gdpB : 0,
+      grw: pc ? pc.grw : 0,
+      app: pc ? pc.app : 0,
+      difficulty: state.difficulty,
+      scenario: state.scenario
+    },
+    scenario: state.scenario, difficulty: state.difficulty, playerIso: state.playerIso, selIso: state.selIso, layer: state.layer,
+    dateMs: state.dateMs, nextElectionMs: state.nextElectionMs, termEndMs: state.termEndMs, daysElapsed: state.daysElapsed, defcon: state.defcon,
+    startSnap: state.startSnap, market: state.market, marketHist: state.marketHist, advisorTrust: state.advisorTrust, lastAddressDay: state.lastAddressDay, lastResignDay: state.lastResignDay, summitMeta: state.summitMeta,
+    mandates: state.mandates, ultimatums: state.ultimatums, hotspots: state.hotspots, endless: state.endless,
+    seenEvents: state.seenEvents, seenUlts: state.seenUlts, storyQueue: state.storyQueue,
+    cardCooldowns: state.cardCooldowns, autoSpin: state.autoSpin, autoPilot: state.autoPilot, activePreset: state.activePreset,
+    projects: state.projects, traits: state.traits, factionStress: state.factionStress, headline: state.headline,
+    nukeProg: state.nukeProg, nukeDetected: state.nukeDetected, covertSuccess: state.covertSuccess,
+    chronicle: state.chronicle, news: state.news.slice(0, 30),
+    chokepoints: CHOKEPOINTS, wars,
+    playerCountry: pc,
+    customRels: Object.values(relations)
+  };
+}
+
+function applySavePayload(d) {
+  if (!d || d.v !== 2 || !d.playerIso) return false;
+  buildFreshWorld(d.scenario || 'default');
+  state.scenario = d.scenario || 'default';
+  state.difficulty = d.difficulty || 'standard';
+  state.playerIso = d.playerIso;
+  state.selIso = d.selIso || d.playerIso;
+  state.layer = d.layer || 'diplomacy';
+  state.dateMs = d.dateMs || Date.UTC(2026, 0, 1);
+  state.nextElectionMs = d.nextElectionMs || Date.UTC(2028, 3, 15);
+  state.termEndMs = d.termEndMs || (state.dateMs + 365 * 4 * 86400000);
+  state.daysElapsed = d.daysElapsed || 0;
+  state.defcon = d.defcon || 4;
+  state.startSnap = d.startSnap;
+  state.market = d.market || { oil: 78, fedRate: 3.75, vix: 18, aiBoom: 68 };
+  state.marketHist = Array.isArray(d.marketHist) && d.marketHist.length ? d.marketHist : [{ oil: state.market.oil, vix: state.market.vix }, { oil: state.market.oil, vix: state.market.vix }];
+  state.advisorTrust = d.advisorTrust && typeof d.advisorTrust === 'object' ? d.advisorTrust : { econ: 74, sec: 76, pol: 72, dip: 75 };
+  state.summitMeta = d.summitMeta && typeof d.summitMeta === 'object' ? d.summitMeta : {};
+  state.lastAddressDay = Number.isFinite(d.lastAddressDay) ? d.lastAddressDay : -90;
+  state.lastResignDay = Number.isFinite(d.lastResignDay) ? d.lastResignDay : -90;
+  state.endless = !!d.endless;
+  state.ended = false;
+  state.chronicle = d.chronicle || [];
+  state.news = d.news || [];
+  if (Array.isArray(d.chokepoints)) CHOKEPOINTS = d.chokepoints;
+  if (Array.isArray(d.wars)) wars = d.wars;
+  if (d.playerCountry && countries[d.playerIso]) {
+    countries[d.playerIso] = { ...countries[d.playerIso], ...d.playerCountry, vec: countries[d.playerIso].vec };
+  }
+  if (Array.isArray(d.customRels)) {
+    for (const r of d.customRels) relations[pairKey(r.a, r.b)] = r;
+  }
+  state.mandates = Array.isArray(d.mandates) && d.mandates.length ? d.mandates : generateMandates(state.playerIso);
+  state.ultimatums = Array.isArray(d.ultimatums) ? d.ultimatums : [];
+  state.hotspots = Array.isArray(d.hotspots) ? d.hotspots : [];
+  state.seenEvents = Array.isArray(d.seenEvents) ? d.seenEvents : [];
+  state.seenUlts = Array.isArray(d.seenUlts) ? d.seenUlts : [];
+  state.storyQueue = Array.isArray(d.storyQueue) ? d.storyQueue : [];
+  state.cardCooldowns = d.cardCooldowns && typeof d.cardCooldowns === 'object' ? d.cardCooldowns : {};
+  state.autoSpin = d.autoSpin !== undefined ? !!d.autoSpin : true;
+  state.autoPilot = !!d.autoPilot;
+  state.activePreset = d.activePreset || null;
+  state.projects = Array.isArray(d.projects) ? d.projects : [];
+  state.traits = Array.isArray(d.traits) ? d.traits : [];
+  state.factionStress = d.factionStress && typeof d.factionStress === 'object' ? d.factionStress : {};
+  state.headline = d.headline || null;
+  state.nukeProg = Number(d.nukeProg || 0);
+  state.nukeDetected = !!d.nukeDetected;
+  state.covertSuccess = Number(d.covertSuccess || 0);
+  updateTicker();
+  return true;
+}
+
 function saveGame(silent = true) {
   try {
-    const pc = countries[state.playerIso];
-    const payload = {
-      v: 2, scenario: state.scenario, difficulty: state.difficulty, playerIso: state.playerIso, selIso: state.selIso, layer: state.layer,
-      dateMs: state.dateMs, nextElectionMs: state.nextElectionMs, termEndMs: state.termEndMs, daysElapsed: state.daysElapsed, defcon: state.defcon,
-      startSnap: state.startSnap, market: state.market, marketHist: state.marketHist, advisorTrust: state.advisorTrust, lastAddressDay: state.lastAddressDay, lastResignDay: state.lastResignDay, summitMeta: state.summitMeta,
-      mandates: state.mandates, ultimatums: state.ultimatums, hotspots: state.hotspots, endless: state.endless,
-      seenEvents: state.seenEvents, seenUlts: state.seenUlts, storyQueue: state.storyQueue,
-      cardCooldowns: state.cardCooldowns, autoSpin: state.autoSpin, autoPilot: state.autoPilot, activePreset: state.activePreset,
-      projects: state.projects, traits: state.traits, factionStress: state.factionStress, headline: state.headline,
-      nukeProg: state.nukeProg, nukeDetected: state.nukeDetected, covertSuccess: state.covertSuccess,
-      chronicle: state.chronicle, news: state.news.slice(0, 30),
-      chokepoints: CHOKEPOINTS, wars,
-      playerCountry: pc,
-      customRels: Object.values(relations)
-    };
+    const payload = buildSavePayload();
     localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
     if (!silent) { pushNews('현재 국정 상태가 브라우저에 안전하게 저장되었습니다.', 'domestic'); showToast('💾 현재 국정 상태 저장 완료', 'success'); }
     return true;
@@ -2268,59 +2344,148 @@ function loadGame() {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return false;
-    const d = JSON.parse(raw);
-    if (!d || d.v !== 2 || !d.playerIso) return false;
-    buildFreshWorld(d.scenario || 'default');
-    state.scenario = d.scenario || 'default';
-    state.difficulty = d.difficulty || 'standard';
-    state.playerIso = d.playerIso;
-    state.selIso = d.selIso || d.playerIso;
-    state.layer = d.layer || 'diplomacy';
-    state.dateMs = d.dateMs || Date.UTC(2026, 0, 1);
-    state.nextElectionMs = d.nextElectionMs || Date.UTC(2028, 3, 15);
-    state.termEndMs = d.termEndMs || (state.dateMs + 365 * 4 * 86400000);
-    state.daysElapsed = d.daysElapsed || 0;
-    state.defcon = d.defcon || 4;
-    state.startSnap = d.startSnap;
-    state.market = d.market || { oil: 78, fedRate: 3.75, vix: 18, aiBoom: 68 };
-    state.marketHist = Array.isArray(d.marketHist) && d.marketHist.length ? d.marketHist : [{ oil: state.market.oil, vix: state.market.vix }, { oil: state.market.oil, vix: state.market.vix }];
-    state.advisorTrust = d.advisorTrust && typeof d.advisorTrust === 'object' ? d.advisorTrust : { econ: 74, sec: 76, pol: 72, dip: 75 };
-    state.summitMeta = d.summitMeta && typeof d.summitMeta === 'object' ? d.summitMeta : {};
-    state.lastAddressDay = Number.isFinite(d.lastAddressDay) ? d.lastAddressDay : -90;
-    state.lastResignDay = Number.isFinite(d.lastResignDay) ? d.lastResignDay : -90;
-    state.endless = !!d.endless;
-    state.ended = false;
-    state.chronicle = d.chronicle || [];
-    state.news = d.news || [];
-    if (Array.isArray(d.chokepoints)) CHOKEPOINTS = d.chokepoints;
-    if (Array.isArray(d.wars)) wars = d.wars;
-    if (d.playerCountry && countries[d.playerIso]) {
-      countries[d.playerIso] = { ...countries[d.playerIso], ...d.playerCountry, vec: countries[d.playerIso].vec };
-    }
-    if (Array.isArray(d.customRels)) {
-      for (const r of d.customRels) relations[pairKey(r.a, r.b)] = r;
-    }
-    state.mandates = Array.isArray(d.mandates) && d.mandates.length ? d.mandates : generateMandates(state.playerIso);
-    state.ultimatums = Array.isArray(d.ultimatums) ? d.ultimatums : [];
-    state.hotspots = Array.isArray(d.hotspots) ? d.hotspots : [];
-    state.seenEvents = Array.isArray(d.seenEvents) ? d.seenEvents : [];
-    state.seenUlts = Array.isArray(d.seenUlts) ? d.seenUlts : [];
-    state.storyQueue = Array.isArray(d.storyQueue) ? d.storyQueue : [];
-    state.cardCooldowns = d.cardCooldowns && typeof d.cardCooldowns === 'object' ? d.cardCooldowns : {};
-    state.autoSpin = d.autoSpin !== undefined ? !!d.autoSpin : true;
-    state.autoPilot = !!d.autoPilot;
-    state.activePreset = d.activePreset || null;
-    state.projects = Array.isArray(d.projects) ? d.projects : [];
-    state.traits = Array.isArray(d.traits) ? d.traits : [];
-    state.factionStress = d.factionStress && typeof d.factionStress === 'object' ? d.factionStress : {};
-    state.headline = d.headline || null;
-    state.nukeProg = Number(d.nukeProg || 0);
-    state.nukeDetected = !!d.nukeDetected;
-    state.covertSuccess = Number(d.covertSuccess || 0);
-    updateTicker();
-    return true;
+    return applySavePayload(JSON.parse(raw));
   } catch { return false; }
 }
+
+function getSlotMetaMap() {
+  try {
+    const raw = localStorage.getItem(SLOT_META_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch { return {}; }
+}
+function setSlotMetaMap(map) {
+  try { localStorage.setItem(SLOT_META_KEY, JSON.stringify(map)); } catch {}
+}
+
+window.saveToSlot = (slotIdx, customLabel) => {
+  try {
+    const inp = document.getElementById('slot-label-in');
+    const lbl = customLabel !== undefined ? customLabel : (inp ? inp.value : '');
+    const payload = buildSavePayload(lbl);
+    localStorage.setItem(SLOT_KEY_PREFIX + slotIdx, JSON.stringify(payload));
+    const map = getSlotMetaMap();
+    map[slotIdx] = payload.meta;
+    setSlotMetaMap(map);
+    SFX.play('gavel');
+    showToast(`💾 슬롯 #${slotIdx} "${payload.meta.label}" 저장 완료!`, 'success');
+    openControlCenterModal();
+    return true;
+  } catch {
+    showToast('브라우저 저장 공간이 부족합니다. 오래된 슬롯을 삭제해 주세요.', 'danger');
+    return false;
+  }
+};
+
+window.loadFromSlot = slotIdx => {
+  try {
+    const raw = localStorage.getItem(SLOT_KEY_PREFIX + slotIdx);
+    if (!raw) { showToast(`슬롯 #${slotIdx}에 저장된 프로젝트가 없습니다.`, 'warn'); return false; }
+    const d = JSON.parse(raw);
+    if (!applySavePayload(d)) { showToast('세이브 데이터가 손상되었습니다.', 'danger'); return false; }
+    localStorage.setItem(SAVE_KEY, raw);
+    SFX.play('fanfare');
+    updateTopHud(); selectCountry(state.playerIso, false); renderLegend(); updateUltimatumBanner(); updateHotspotBanner(); syncAutoSpinBtn();
+    closeModal();
+    showToast(`📂 슬롯 #${slotIdx} "${d.meta?.label || d.playerIso}" 불러오기 완료!`, 'success');
+    return true;
+  } catch {
+    showToast('프로젝트 불러오기 중 오류가 발생했습니다.', 'danger');
+    return false;
+  }
+};
+
+window.deleteSlot = slotIdx => {
+  try {
+    localStorage.removeItem(SLOT_KEY_PREFIX + slotIdx);
+    const map = getSlotMetaMap();
+    delete map[slotIdx];
+    setSlotMetaMap(map);
+    SFX.play('click');
+    showToast(`🗑️ 슬롯 #${slotIdx} 삭제 완료`, 'info');
+    openControlCenterModal();
+  } catch {}
+};
+
+window.exportSaveFile = () => {
+  try {
+    const inp = document.getElementById('slot-label-in');
+    const payload = buildSavePayload(inp ? inp.value : '');
+    const json = JSON.stringify(payload, null, 2);
+    const fname = `realpolitik_${state.playerIso}_${fmtDate(state.dateMs)}.json`;
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = fname;
+    document.body.appendChild(a); a.click();
+    setTimeout(() => { try { document.body.removeChild(a); URL.revokeObjectURL(url); } catch {} }, 250);
+    SFX.play('coin');
+    showToast(`📤 세이브 파일 다운로드 완료 (${fname})`, 'success');
+    return json;
+  } catch {
+    showToast('파일 내보내기에 실패했습니다.', 'danger');
+    return null;
+  }
+};
+
+window.importSaveJsonText = rawText => {
+  try {
+    const d = JSON.parse((rawText || '').trim());
+    if (!applySavePayload(d)) {
+      showToast('올바른 Realpolitik Globe 세이브 파일이 아닙니다.', 'danger');
+      return false;
+    }
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(d)); } catch {}
+    SFX.play('fanfare');
+    updateTopHud(); selectCountry(state.playerIso, false); renderLegend(); updateUltimatumBanner(); updateHotspotBanner(); syncAutoSpinBtn();
+    closeModal();
+    showToast(`📥 프로젝트 "${d.meta?.label || d.playerIso}" 복원 완료!`, 'success');
+    return true;
+  } catch {
+    showToast('JSON 형식이 올바르지 않습니다.', 'danger');
+    return false;
+  }
+};
+
+window.triggerImportSaveFile = () => {
+  const inp = document.getElementById('import-save-file');
+  if (inp) { inp.value = ''; inp.click(); }
+};
+
+window.handleImportSaveFile = inputEl => {
+  const file = inputEl && inputEl.files && inputEl.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => importSaveJsonText(String(reader.result || ''));
+  reader.onerror = () => showToast('파일을 읽지 못했습니다.', 'danger');
+  reader.readAsText(file);
+};
+
+window.copySaveCode = () => {
+  try {
+    const inp = document.getElementById('slot-label-in');
+    const json = JSON.stringify(buildSavePayload(inp ? inp.value : ''));
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(json).then(() => {
+        SFX.play('coin');
+        showToast('📋 세이브 데이터 클립보드 복사 완료! (다른 기기에서 붙여넣기 복원 가능)', 'success');
+      }).catch(() => showToast('클립보드 복사가 차단되었습니다. 파일 내보내기를 이용해 주세요.', 'warn'));
+    } else {
+      showToast('이 브라우저에서는 파일 내보내기를 이용해 주세요.', 'warn');
+    }
+  } catch {}
+};
+
+window.openPasteImportModal = () => {
+  openModal('📋 세이브 코드 붙여넣기 복원', `
+    <div class="text-[11px] text-[var(--muted-foreground)]">다른 기기에서 복사한 세이브 JSON 텍스트를 아래에 붙여넣고 복원 버튼을 누르세요.</div>
+    <textarea id="paste-save-in" rows="6" placeholder='{"v":2,"playerIso":"KOR",...}' class="w-full p-2 rounded-lg bg-[var(--background)] border border-[var(--border)] font-mono text-[10.5px]"></textarea>
+    <div class="flex gap-1.5">
+      <button onclick="openControlCenterModal()" class="px-3 py-2 rounded-lg bg-[var(--secondary)] font-bold">← 돌아가기</button>
+      <button onclick="importSaveJsonText(document.getElementById('paste-save-in').value)" class="flex-1 py-2 rounded-lg bg-sky-500 text-slate-950 font-bold">📥 붙여넣은 프로젝트 즉시 복원</button>
+    </div>`, { banner: 'CROSS-DEVICE RESTORE · 기기 간 프로젝트 복원', badge: 'IMPORT', tone: 'info' });
+};
 
 // ---------------- 3D 구면 지구본 렌더러 (우주 별빛 · 주야간 음영 · 야간 도시불빛 · 혜성 아크 · 위기/핫스팟 핀) ----------------
 const canvas = document.getElementById('globe-canvas');
@@ -5324,18 +5489,67 @@ window.openNewsHistory = cat => {
     </div>`);
 };
 
-// 4. 저장 / 시나리오 전환 / 난이도 / 도전과제 / 국정 연대기 성적표 모달
-document.getElementById('btn-scenario-save').onclick = () => {
-  let hasSave = false;
-  try { hasSave = !!localStorage.getItem(SAVE_KEY); } catch {}
-  openModal('💾 저장 · 난이도 · 도전과제 · 시나리오', `
-    <div class="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
-      <button onclick="saveGame(false);closeModal()" class="py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-bold">지금 저장</button>
-      <button onclick="if(loadGame()){updateTopHud();selectCountry(state.playerIso,false);renderLegend();updateUltimatumBanner();updateHotspotBanner();syncAutoSpinBtn();closeModal();}" class="py-2 rounded-lg bg-[var(--secondary)] border border-[var(--border)] font-bold" ${hasSave?'':'disabled'}>불러오기</button>
-      <button onclick="openChronicleModal()" class="py-2 rounded-lg bg-[var(--secondary)] border border-[var(--border)] font-bold">국정 성적표</button>
+// 4. 멀티 프로젝트 저장 슬롯(5개) · 파일 백업/복원 · 시나리오 · 난이도 · 도전과제 모달
+window.openControlCenterModal = () => {
+  const pc = countries[state.playerIso];
+  const slotMap = getSlotMetaMap();
+  const defName = pc ? `${pc.nameKo} ${fmtDate(state.dateMs).slice(0, 7)}` : '내 국정 프로젝트';
+  const fmtSavedTime = ts => {
+    if (!ts) return '';
+    const d = new Date(ts);
+    return `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  };
+  const slotsHtml = Array.from({ length: MAX_SAVE_SLOTS }, (_, idx) => {
+    const n = idx + 1;
+    const m = slotMap[n];
+    if (!m) {
+      return `<div class="p-2 rounded-lg bg-[var(--card)] border border-dashed border-[var(--border)] flex items-center justify-between gap-2">
+        <span class="text-[11px] text-[var(--muted-foreground)]">슬롯 #${n} · 비어 있음</span>
+        <button onclick="saveToSlot(${n})" class="px-2.5 py-1 rounded bg-sky-500/20 border border-sky-400/50 text-sky-300 text-[11px] font-bold">💾 여기 저장</button>
+      </div>`;
+    }
+    return `<div class="p-2 rounded-lg bg-[var(--card)] border border-[var(--border)] space-y-1">
+      <div class="flex items-center justify-between gap-1.5">
+        <div class="font-bold text-[11.5px] truncate">${m.flag || '🌍'} ${m.label}</div>
+        <span class="num font-mono text-[10px] text-[var(--muted-foreground)] shrink-0">${fmtSavedTime(m.savedAt)}</span>
+      </div>
+      <div class="flex items-center justify-between gap-1.5">
+        <span class="text-[10px] text-[var(--muted-foreground)] num font-mono">${m.dateStr} · GDP $${m.gdpB}B · 지지 ${m.app}% · ${m.difficulty === 'hardcore' ? '🔥하드코어' : '표준'}</span>
+        <div class="flex gap-1 shrink-0">
+          <button onclick="loadFromSlot(${n})" class="px-2 py-0.5 rounded bg-[var(--primary)] text-[var(--primary-foreground)] text-[10.5px] font-bold">불러오기</button>
+          <button onclick="saveToSlot(${n})" class="px-1.5 py-0.5 rounded bg-[var(--secondary)] border border-[var(--border)] text-[10.5px] font-semibold">덮어쓰기</button>
+          <button onclick="deleteSlot(${n})" class="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/40 text-rose-300 text-[10.5px] font-semibold">삭제</button>
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+
+  openModal('💾 내 프로젝트 슬롯 · 백업 · 시나리오', `
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+      <button onclick="saveGame(false);closeModal()" class="py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-bold">⚡ 빠른 저장</button>
+      <button onclick="openChronicleModal()" class="py-2 rounded-lg bg-[var(--secondary)] border border-[var(--border)] font-bold">📜 국정 성적표</button>
       <button onclick="openAchievementsModal()" class="py-2 rounded-lg bg-[var(--secondary)] border border-emerald-500/40 text-emerald-400 font-bold">🏆 도전 (${unlockedAch.size}/12)</button>
-      <button onclick="openGlossaryIndex()" class="py-2 rounded-lg bg-sky-500/15 border border-sky-400/50 text-sky-300 font-bold col-span-2 sm:col-span-1">📖 용어사전</button>
+      <button onclick="openGlossaryIndex()" class="py-2 rounded-lg bg-sky-500/15 border border-sky-400/50 text-sky-300 font-bold">📖 용어사전</button>
     </div>
+
+    <div class="p-2.5 rounded-lg bg-[var(--background)] border border-sky-500/40 space-y-2">
+      <div class="flex justify-between items-center">
+        <span class="font-bold text-sky-300">🗂️ 내 프로젝트 저장 슬롯 (최대 ${MAX_SAVE_SLOTS}개 · 브라우저 독립 저장)</span>
+      </div>
+      <input id="slot-label-in" type="text" value="${defName.replace(/"/g, '&quot;')}" placeholder="프로젝트 이름 (예: 한국 K-방산 패권)" class="w-full px-2.5 py-1.5 rounded bg-[var(--card)] border border-[var(--border)] text-xs" />
+      <div class="space-y-1.5">${slotsHtml}</div>
+      <div class="pt-1 border-t border-[var(--border)] space-y-1.5">
+        <div class="text-[10.5px] font-bold text-[var(--muted-foreground)]">📱↔💻 기기 간 이동 · 파일 백업 (폰·PC 옮기기)</div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+          <button onclick="exportSaveFile()" class="py-1.5 px-2 rounded bg-[var(--secondary)] border border-[var(--border)] text-[11px] font-bold">📤 파일 내보내기</button>
+          <button onclick="triggerImportSaveFile()" class="py-1.5 px-2 rounded bg-[var(--secondary)] border border-[var(--border)] text-[11px] font-bold">📥 파일 불러오기</button>
+          <button onclick="copySaveCode()" class="py-1.5 px-2 rounded bg-[var(--secondary)] border border-[var(--border)] text-[11px] font-bold">📋 코드 복사</button>
+          <button onclick="openPasteImportModal()" class="py-1.5 px-2 rounded bg-[var(--secondary)] border border-[var(--border)] text-[11px] font-bold">📋 코드 복원</button>
+        </div>
+        <input id="import-save-file" type="file" accept=".json,application/json" onchange="handleImportSaveFile(this)" class="hidden" />
+      </div>
+    </div>
+
     <div class="p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)] space-y-1.5">
       <div class="font-bold text-[var(--muted-foreground)]">시뮬레이션 난이도 모드</div>
       <div class="grid grid-cols-2 gap-1.5">
@@ -5349,7 +5563,7 @@ document.getElementById('btn-scenario-save').onclick = () => {
       <div class="text-[10.5px] text-[var(--muted-foreground)]">현재 진행 중인 국정(법안·메가프로젝트·과제)을 유지한 채, 2026년 12월 실제 정세(호르무즈·홍해 위기, 유가 $96, 미 연준 4.25%, AI 호황지수 80)를 즉시 반영합니다.</div>
       <button onclick="syncLiveWorldPack()" class="w-full py-2 rounded-lg bg-sky-500 text-slate-950 font-bold">🌐 현재 국정에 2026.12 현실 정세 즉시 동기화</button>
     </div>
-    <div class="font-bold text-[var(--muted-foreground)] pt-1">새 시나리오로 즉시 시작 (현재 통치국 유지)</div>
+    <div class="font-bold text-[var(--muted-foreground)] pt-1">🔄 처음부터 새 프로젝트 시작 (저장 슬롯은 그대로 유지됨)</div>
     <div class="space-y-2">
       <button onclick="startScenario('live_2026_12')" class="w-full p-2.5 rounded-lg bg-[var(--background)] border border-sky-500/50 text-left">
         <div class="font-bold text-sky-300">🌐 2026.12 최신 현실 국제정세 라이브 팩 (추천)</div>
@@ -5367,8 +5581,9 @@ document.getElementById('btn-scenario-save').onclick = () => {
         <div class="font-bold text-amber-400">⛽ 글로벌 스태그플레이션${qTip('stagflation')} & 중동 에너지 위기</div>
         <div class="text-[11px] text-[var(--muted-foreground)]">호르무즈·수에즈 동시 봉쇄 · 전 세계 고물가·고금리·저성장 동시 습격</div>
       </button>
-    </div>`, { banner: 'CONTROL CENTER · 저장 · 난이도 · 도전과제', badge: state.difficulty.toUpperCase(), tone: 'info' });
+    </div>`, { banner: 'PROJECT SLOTS & CONTROL CENTER · 멀티 저장 · 백업 · 재시작', badge: `${Object.keys(slotMap).length}/${MAX_SAVE_SLOTS} SLOTS`, tone: 'info' });
 };
+document.getElementById('btn-scenario-save').onclick = () => openControlCenterModal();
 window.startScenario = scId => {
   const curIso = state.playerIso;
   buildFreshWorld(scId);
