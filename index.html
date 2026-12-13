@@ -6,7 +6,21 @@
   <title>Realpolitik Globe — 3D 실시간 국가 운영 시뮬레이터</title>
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <style>
-    html, body { height: 100%; overflow: hidden; touch-action: manipulation; }
+    :root {
+      --background: #07101d;
+      --foreground: #f1f5f9;
+      --card: #0d1829;
+      --secondary: #162338;
+      --secondary-foreground: #e2e8f0;
+      --muted-foreground: #94a3b8;
+      --border: #23354f;
+      --primary: #f5b441;
+      --primary-foreground: #09111f;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --error: #f43f5e;
+    }
+    html, body { height: 100%; overflow: hidden; touch-action: manipulation; background: var(--background); color: var(--foreground); }
     .num { font-variant-numeric: tabular-nums; }
     .no-sb::-webkit-scrollbar { display: none; }
     .no-sb { -ms-overflow-style: none; scrollbar-width: none; }
@@ -140,7 +154,7 @@
       <div id="globe-toast" class="hidden absolute top-14 left-1/2 -translate-x-1/2 z-30 px-3 py-1.5 rounded-full text-xs font-bold text-white border border-white/20 shadow-xl pointer-events-none whitespace-nowrap max-w-[90%] truncate" style="background: rgba(15, 23, 42, 0.92); backdrop-filter: blur(8px);"></div>
 
       <!-- 일시 정지 전술 오버레이 배지 (탭하면 즉시 재개) -->
-      <button id="paused-badge" onclick="setSpeed(state.prevSpeed || 1)" class="hidden absolute top-3 left-1/2 -translate-x-1/2 z-20 px-3 py-1 rounded-full text-[11px] font-bold tracking-wider text-amber-200 border border-amber-400/60 shadow-lg flex items-center gap-1.5" style="background: rgba(15, 23, 42, 0.86); backdrop-filter: blur(8px);">
+      <button id="paused-badge" onclick="setSpeed(state.prevSpeed || 1)" class="hidden absolute bottom-14 left-1/2 -translate-x-1/2 z-20 px-3 py-1 rounded-full text-[11px] font-bold tracking-wider text-amber-200 border border-amber-400/60 shadow-lg flex items-center gap-1.5 whitespace-nowrap" style="background: rgba(15, 23, 42, 0.88); backdrop-filter: blur(8px);">
         <span class="nav-dot inline-block w-1.5 h-1.5 rounded-full bg-amber-400"></span>
         <span>⏸ PAUSED · SPACE / 탭으로 재개</span>
       </button>

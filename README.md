@@ -2,7 +2,28 @@
 
 전 세계 **236개 실제 국가** 중 원하는 나라를 선택해 거시경제·예산·여론·외교·첩보·전략 전쟁까지 실시간 3D 지구본 위에서 운영하는 단일 파일 웹 시뮬레이터입니다.
 
-> 🚀 **바로 플레이 (GitHub Pages)**: https://knoxxr.github.io/realpolitik-globe/
+> 🚀 **바로 플레이**: https://minary.studio/realpolitik-globe/
+
+---
+
+## 📸 스크린샷
+
+### 1. 3D 지구본 국정 상황실 (메인 대시보드)
+![3D 지구본 국정 상황실](screenshots/01_globe_dashboard.png)
+
+### 2. 4인 AI 수석 참모실 (찬반 토론 · 충성도 · 원클릭 결재)
+![4인 AI 수석 참모실](screenshots/02_ai_chief_of_staff.png)
+
+### 3. 통상·해협 3D 레이어 & 양자 외교 (신뢰도 게이지 · 5축 국력 레이더)
+![통상·해협 레이어 및 외교 상황판](screenshots/03_diplomacy_trade.png)
+
+### 4. 내 프로젝트 저장 슬롯(5개) & 기기 간 백업/복원
+![내 프로젝트 저장 슬롯 및 백업](screenshots/04_project_slots.png)
+
+### 5. 모바일 최적화 화면 (Android Chrome / iOS Safari)
+<p align="center">
+  <img src="screenshots/05_mobile_view.png" alt="모바일 3D 지구본 화면" width="340" />
+</p>
 
 ---
 
@@ -27,7 +48,8 @@
 - **⚔️ 전략 전쟁 · 핵억지 · 비밀 공작**
   - 국력·보급·국제 지원·본토결속·원정인내 국민성 기반 실시간 전선 시뮬레이션 & 다항목 평화조약 테이블
   - 자체 핵잠재력 / NATO형 동맹 핵공유 / IAEA 사찰 위기 · 비밀 첩보 공작실
-- **🎵 다이내믹 BGM · 12종 효과음 · `?` 쉬운 용어사전**
+- **💾 멀티 프로젝트 저장 슬롯(5개) · JSON 백업 · 다이내믹 BGM · `?` 용어사전**
+  - 브라우저별 독립 저장(최대 5개 프로젝트 이름 지정 저장·불러오기·삭제) + `.json` 파일/코드 내보내기·복원
   - 평시·위기·전시 정세에 따라 자동 전환되는 Web Audio BGM & 12종 효과음 믹서
   - 어려운 경제·외교·안보 용어 25종 옆 `?` 원클릭 쉬운 해설 팝업
 
