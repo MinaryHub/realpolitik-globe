@@ -1083,15 +1083,19 @@ function spawnTransientArc(isoA, isoB, col = '#10b981') {
   if (transientArcs.length > 10) transientArcs.shift();
 }
 function spawnGlobeCallout(isoOrLat, textOrLng, colOrText = '#f5b441', colOpt = '#f5b441') {
-  let lat, lng, text, col;
+  let lat, lng, rawText, col;
   if (typeof isoOrLat === 'string') {
     const c = countries[isoOrLat];
     if (!c) return;
-    lat = c.lat; lng = c.lng; text = textOrLng; col = colOrText || '#f5b441';
+    lat = c.lat; lng = c.lng; rawText = textOrLng; col = colOrText || '#f5b441';
   } else {
-    lat = isoOrLat; lng = textOrLng; text = colOrText; col = colOpt || '#f5b441';
+    lat = isoOrLat; lng = textOrLng; rawText = colOrText; col = colOpt || '#f5b441';
   }
-  globeCallouts.push({ lat, lng, text, col, born: performance.now(), ttl: 2800 });
+  const isBi = rawText && typeof rawText === 'object';
+  const textEn = isBi ? rawText.en : null;
+  const textKo = isBi ? rawText.ko : null;
+  const text = isBi ? L(rawText.en, rawText.ko) : rawText;
+  globeCallouts.push({ lat, lng, text, textEn, textKo, col, born: performance.now(), ttl: 2800 });
   if (globeCallouts.length > 14) globeCallouts.shift();
 }
 function spawnGlobePulse(isoOrLat, colOrLng = '#f5b441', maxROpt = 36, colOpt = '#f5b441') {
@@ -1120,16 +1124,24 @@ function fmtDate(ms) {
   const d = new Date(ms);
   return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0');
 }
+const newsText = n => (LANG === 'en' ? (n.textEn || n.text) : (n.textKo || n.text));
 function updateTicker() {
   const el = document.getElementById('news-ticker');
   if (!el) return;
-  const mkt = `🛢️WTI $${state.market.oil} · Fed ${state.market.fedRate.toFixed(2)}% · VIX ${state.market.vix} · ${L('AI Index', 'AI지수')} ${state.market.aiBoom}`;
-  const items = [mkt, ...state.news.slice(0, 6).map(n => `[${n.date}] ${n.text}`)];
+  const mkt = L(
+    `🛢️WTI $${state.market.oil} · Fed ${state.market.fedRate.toFixed(2)}% · VIX ${state.market.vix} · AI Index ${state.market.aiBoom}`,
+    `🛢️국제유가 $${state.market.oil} · 미 연준 ${state.market.fedRate.toFixed(2)}% · VIX ${state.market.vix} · AI지수 ${state.market.aiBoom}`
+  );
+  const items = [mkt, ...state.news.slice(0, 6).map(n => `[${n.date}] ${newsText(n)}`)];
   const line = items.join('   ◆   ');
   el.textContent = line + '   ◆   ' + line;
 }
-function pushNews(txt, cat = 'global') {
-  state.news.unshift({ date: fmtDate(state.dateMs), cat, text: txt });
+function pushNews(txtOrObj, cat = 'global') {
+  if (txtOrObj && typeof txtOrObj === 'object') {
+    state.news.unshift({ date: fmtDate(state.dateMs), cat, text: L(txtOrObj.en, txtOrObj.ko), textEn: txtOrObj.en, textKo: txtOrObj.ko });
+  } else {
+    state.news.unshift({ date: fmtDate(state.dateMs), cat, text: txtOrObj });
+  }
   if (state.news.length > 60) state.news.pop();
   updateTicker();
   if (cat === 'global' || cat === 'war') SFX.play('ticker');
@@ -1823,7 +1835,7 @@ const VOLATILITY_WAVES = [
       if (h) h.dis = clamp(h.dis + 14, 10, 92);
       state.market.oil = clamp(Math.round(state.market.oil + 11), 48, 155);
       state.market.vix = clamp(Math.round(state.market.vix + 6), 11, 65);
-      return L(`Hormuz friction ${h?.dis}% · WTI oil surges to $${state.market.oil}/bbl (inflation pressure ▲)`, `호르무즈 마찰 ${h?.dis}% · 국제유가 $${state.market.oil}/bbl 급등 (에너지 수입국 물가 압력 ▲)`);
+      return { en: `Hormuz friction ${h?.dis}% · WTI oil surges to $${state.market.oil}/bbl (inflation pressure ▲)`, ko: `호르무즈 마찰 ${h?.dis}% · 국제유가 $${state.market.oil}/bbl 급등 (에너지 수입국 물가 압력 ▲)` };
     }
   },
   {
@@ -1832,7 +1844,7 @@ const VOLATILITY_WAVES = [
       state.market.aiBoom = clamp(Math.round(state.market.aiBoom + 12), 25, 100);
       state.market.vix = clamp(Math.round(state.market.vix - 3), 11, 65);
       for (const c of Object.values(countries)) if (c.tech >= 82) c.grw = Number(clamp(c.grw + 0.35, -12, 12).toFixed(2));
-      return L(`AI Index hits ${state.market.aiBoom} — high-tech exporters (Tech 82+) see export & growth boost`, `AI 투자지수 ${state.market.aiBoom} 돌파 — 반도체·첨단기술 강국(기술 82↑) 수출·성장 동반 상승`);
+      return { en: `AI Index hits ${state.market.aiBoom} — high-tech exporters (Tech 82+) see export & growth boost`, ko: `AI 투자지수 ${state.market.aiBoom} 돌파 — 반도체·첨단기술 강국(기술 82↑) 수출·성장 동반 상승` };
     }
   },
   {
@@ -1842,7 +1854,7 @@ const VOLATILITY_WAVES = [
       state.market.vix = clamp(Math.round(state.market.vix + 5), 11, 65);
       const pc = countries[state.playerIso];
       if (pc && !pc.isRes && pc.pol.rate < state.market.fedRate - 0.75) pc.fxB = Number(Math.max(0.5, pc.fxB * 0.96).toFixed(1));
-      return L(`Fed rate raised to ${state.market.fedRate}% — capital outflow risk for low-rate non-reserve currencies`, `미 연준 기준금리 ${state.market.fedRate}% 상향 — 저금리 비기축통화국 자본 유출 경계`);
+      return { en: `Fed rate raised to ${state.market.fedRate}% — capital outflow risk for low-rate non-reserve currencies`, ko: `미 연준 기준금리 ${state.market.fedRate}% 상향 — 저금리 비기축통화국 자본 유출 경계` };
     }
   },
   {
@@ -1852,7 +1864,7 @@ const VOLATILITY_WAVES = [
       if (s) s.dis = clamp(s.dis + 15, 8, 90);
       state.market.oil = clamp(Math.round(state.market.oil + 7), 48, 155);
       state.market.vix = clamp(Math.round(state.market.vix + 5), 11, 65);
-      return L(`Red Sea & Suez friction spikes to ${s?.dis}% — Asia-Europe freight and food costs surge`, `홍해·수에즈 마찰 ${s?.dis}% 급등 — 유럽·아시아 해상 운임 및 비료·식량 가격 연쇄 상승`);
+      return { en: `Red Sea & Suez friction spikes to ${s?.dis}% — Asia-Europe freight and food costs surge`, ko: `홍해·수에즈 마찰 ${s?.dis}% 급등 — 유럽·아시아 해상 운임 및 비료·식량 가격 연쇄 상승` };
     }
   },
   {
@@ -1863,7 +1875,7 @@ const VOLATILITY_WAVES = [
       if (s) s.dis = clamp(s.dis - 10, 6, 90);
       state.market.oil = clamp(Math.round(state.market.oil - 12), 48, 155);
       state.market.vix = clamp(Math.round(state.market.vix - 5), 11, 65);
-      return L(`WTI crude eases to $${state.market.oil}/bbl · global inflation pressure softens`, `국제유가 $${state.market.oil}/bbl 안정화 · 글로벌 인플레이션 압력 완화`);
+      return { en: `WTI crude eases to $${state.market.oil}/bbl · global inflation pressure softens`, ko: `국제유가 $${state.market.oil}/bbl 안정화 · 글로벌 인플레이션 압력 완화` };
     }
   },
   {
@@ -1871,7 +1883,7 @@ const VOLATILITY_WAVES = [
     run: () => {
       state.market.aiBoom = clamp(Math.round(state.market.aiBoom - 14), 25, 100);
       state.market.vix = clamp(Math.round(state.market.vix + 7), 11, 65);
-      return L(`AI Index drops to ${state.market.aiBoom} · VIX jumps to ${state.market.vix} — tech exporter volatility widens`, `AI 경기지수 ${state.market.aiBoom} 하락 · VIX ${state.market.vix} 급등 — 기술 수출국 단기 변동성 확대`);
+      return { en: `AI Index drops to ${state.market.aiBoom} · VIX jumps to ${state.market.vix} — tech exporter volatility widens`, ko: `AI 경기지수 ${state.market.aiBoom} 하락 · VIX ${state.market.vix} 급등 — 기술 수출국 단기 변동성 확대` };
     }
   },
   {
@@ -1882,7 +1894,7 @@ const VOLATILITY_WAVES = [
       state.market.vix = clamp(Math.round(state.market.vix + 4), 11, 65);
       const pc = countries[state.playerIso];
       if (pc) { const r = getRel(pc.iso3, pc.iso3 === 'USA' ? 'CHN' : 'USA'); r.trade = Number(Math.max(0.5, r.trade * 0.95).toFixed(1)); }
-      return L(`Panama Canal friction ${p?.dis}% · rising protectionism squeezes export margins`, `파나마 운하 마찰 ${p?.dis}% · 글로벌 보호무역 심화로 수출 단가 압박`);
+      return { en: `Panama Canal friction ${p?.dis}% · rising protectionism squeezes export margins`, ko: `파나마 운하 마찰 ${p?.dis}% · 글로벌 보호무역 심화로 수출 단가 압박` };
     }
   }
 ];
@@ -1898,7 +1910,10 @@ function stepVolatilityWave() {
   const pool = VOLATILITY_WAVES.filter(w => w.id !== state.lastWaveId);
   const wave = pool[Math.floor(Math.random() * pool.length)] || VOLATILITY_WAVES[0];
   state.lastWaveId = wave.id;
-  const msg = wave.run();
+  const rawMsg = wave.run();
+  const msgEn = rawMsg && typeof rawMsg === 'object' ? rawMsg.en : rawMsg;
+  const msgKo = rawMsg && typeof rawMsg === 'object' ? rawMsg.ko : rawMsg;
+  const msg = L(msgEn, msgKo);
   const wTitle = L(wave.titleEn, wave.title);
   pushMarketHist();
   const isOil = /유가|호르무즈|중동|에너지|해상/.test(wave.title);
@@ -1906,17 +1921,17 @@ function stepVolatilityWave() {
   if (isOil) {
     spawnGlobePulse(26.6, 56.3, 40, '#f59e0b');
     spawnParticleBurst(26.6, 56.3, '#f59e0b', 10);
-    spawnGlobeCallout(26.6, 56.3, L(`🛢️ Oil $${state.market.oil}`, `🛢️ 유가 $${state.market.oil}`), '#f59e0b');
+    spawnGlobeCallout(26.6, 56.3, { en: `🛢️ Oil $${state.market.oil}`, ko: `🛢️ 유가 $${state.market.oil}` }, '#f59e0b');
   } else if (isAi) {
     spawnGlobePulse(state.playerIso, '#38bdf8', 34);
     spawnTransientArc('USA', state.playerIso === 'USA' ? 'TWN' : state.playerIso, '#38bdf8', 2200);
-    spawnGlobeCallout(state.playerIso, L(`🤖 AI Boom ${state.market.aiBoom}`, `🤖 AI호황 ${state.market.aiBoom}`), '#38bdf8');
+    spawnGlobeCallout(state.playerIso, { en: `🤖 AI Boom ${state.market.aiBoom}`, ko: `🤖 AI호황 ${state.market.aiBoom}` }, '#38bdf8');
   } else {
     spawnGlobePulse('USA', '#f43f5e', 36);
     spawnParticleBurst('USA', '#f43f5e', 8);
     spawnGlobeCallout('USA', `💵 Fed ${state.market.fedRate.toFixed(2)}%`, '#f43f5e');
   }
-  pushNews(L(`[Global Markets] ${wTitle} — ${msg}`, `[글로벌 변동성] ${wave.title} — ${msg}`), 'global');
+  pushNews({ en: `[Global Markets] ${wave.titleEn} — ${msgEn}`, ko: `[글로벌 변동성] ${wave.title} — ${msgKo}` }, 'global');
   if (state.market.oil >= 105 || state.market.vix >= 32) {
     SFX.play('alert');
     setHeadline(L('Global Market Wire', '글로벌마켓와이어'), L(`Volatility Alert! ${wTitle}`, `변동성 경보! ${wave.title}`), msg, 'warn');
@@ -3142,15 +3157,18 @@ function drawGlobe() {
     ctx.fillText(lbl, bx, item.y + 3);
   }
 
-  // 9. 강대국·인접국 능동 최후통첩 클릭형 위기 핀 (!) + 라이브 기회/현장 개입 핫스팟 핀
+  // 9. 강대국·인접국 능동 최후통첩 클릭형 위기 핀 (!) + 라이브 기회/현장 개입 핫스팟 핀 (충돌 회피 적용)
+  const occupiedBoxes = [];
+  const boxOverlaps = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+
   screenUltPins = [];
   for (const u of state.ultimatums) {
     const uc = countries[u.fromIso];
     if (!uc) continue;
     const p = project3D(uc.vec, cx, cy, rad * 1.03);
     if (p[2] <= 0.05) continue;
-    screenUltPins.push({ id: u.id, x: p[0], y: p[1] - 10 });
     const py = p[1] - 10;
+    screenUltPins.push({ id: u.id, x: p[0], y: py });
     ctx.strokeStyle = `rgba(251, 191, 36, ${1 - animPhase})`; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(p[0], py, 9 + animPhase * 12, 0, Math.PI * 2); ctx.stroke();
     ctx.fillStyle = '#f59e0b';
@@ -3159,6 +3177,7 @@ function drawGlobe() {
     ctx.fillStyle = '#0f172a'; ctx.font = '800 12px sans-serif'; ctx.textAlign = 'center';
     ctx.fillText('!', p[0], py + 4);
     ctx.textAlign = 'left';
+    occupiedBoxes.push([p[0] - 14, py - 14, p[0] + 14, py + 14]);
   }
   screenHotspotPins = [];
   for (const hs of state.hotspots) {
@@ -3181,10 +3200,26 @@ function drawGlobe() {
     ctx.font = '700 9.5px sans-serif';
     const tag = `${hsShort(hs)} D-${hs.daysLeft}`;
     const tw = ctx.measureText(tag).width + 8;
+    const pinBox = [p[0] - 13, py - 13, p[0] + 13, py + 13];
+    occupiedBoxes.push(pinBox);
+    const makeLblBox = y => [p[0] - tw / 2 - 3, y - 2, p[0] + tw / 2 + 3, y + 15];
+    let tagY = py + 11;
+    if (occupiedBoxes.some(b => b !== pinBox && boxOverlaps(makeLblBox(tagY), b))) {
+      const aboveY = py - 25;
+      if (!occupiedBoxes.some(b => b !== pinBox && boxOverlaps(makeLblBox(aboveY), b))) {
+        tagY = aboveY;
+      } else {
+        for (let tries = 0; tries < 5; tries++) {
+          tagY += 16;
+          if (!occupiedBoxes.some(b => b !== pinBox && boxOverlaps(makeLblBox(tagY), b))) break;
+        }
+      }
+    }
     ctx.fillStyle = 'rgba(7, 16, 29, 0.86)';
-    ctx.fillRect(p[0] - tw / 2, py + 11, tw, 13);
+    ctx.fillRect(p[0] - tw / 2, tagY, tw, 13);
     ctx.fillStyle = ringCol;
-    ctx.fillText(tag, p[0], py + 20.5);
+    ctx.fillText(tag, p[0], tagY + 9.5);
+    occupiedBoxes.push([p[0] - tw / 2, tagY, p[0] + tw / 2, tagY + 13]);
     ctx.restore();
   }
 
@@ -3271,18 +3306,25 @@ function drawGlobe() {
     if (prog >= 1) { globeCallouts.splice(i, 1); continue; }
     const pt = project3D(llToVec(gc.lat, gc.lng), cx, cy, rad * 1.02);
     if (pt[2] <= 0.04) continue;
-    const cyPop = pt[1] - 14 - prog * 30;
+    const gcText = LANG === 'en' ? (gc.textEn || gc.text) : (gc.textKo || gc.text);
+    let cyPop = pt[1] - 32 - prog * 26;
     const alpha = prog < 0.15 ? prog / 0.15 : Math.max(0, 1 - (prog - 0.55) / 0.45);
     ctx.save();
     ctx.globalAlpha = clamp(alpha, 0, 1);
     ctx.font = '700 10.5px sans-serif';
-    const tw = ctx.measureText(gc.text).width + 14;
+    const tw = ctx.measureText(gcText).width + 14;
+    for (let tries = 0; tries < 5; tries++) {
+      const box = [pt[0] - tw / 2 - 4, cyPop - 11, pt[0] + tw / 2 + 4, cyPop + 10];
+      if (!occupiedBoxes.some(b => boxOverlaps(box, b))) break;
+      cyPop -= 21;
+    }
     ctx.fillStyle = 'rgba(7, 16, 29, 0.9)';
     ctx.fillRect(pt[0] - tw / 2, cyPop - 9, tw, 17);
     ctx.strokeStyle = gc.col; ctx.lineWidth = 1.2;
     ctx.strokeRect(pt[0] - tw / 2, cyPop - 9, tw, 17);
     ctx.fillStyle = gc.col; ctx.textAlign = 'center';
-    ctx.fillText(gc.text, pt[0], cyPop + 3);
+    ctx.fillText(gcText, pt[0], cyPop + 3);
+    occupiedBoxes.push([pt[0] - tw / 2, cyPop - 9, pt[0] + tw / 2, cyPop + 8]);
     ctx.restore();
   }
 }
@@ -3423,7 +3465,10 @@ function switchRulingNation(iso) {
   updateUltimatumBanner();
   updateHotspotBanner();
   addChronicle(L(`${c.flag} Assumed leadership of ${cName(c)}`, `${c.flag} ${cName(c)} 통치 취임`));
-  pushNews(L(`${c.flag} ${cName(c)} Situation Room online — Top Agenda: "${cAgenda(c)}"`, `${c.flag} ${cName(c)} 국정 상황실 가동 — 핵심 과제: "${cAgenda(c)}"`), 'domestic');
+  pushNews({
+    en: `${c.flag} ${COUNTRY_EN[c.iso3] || c.nameKo} Situation Room online — Top Agenda: "${AGENDA_EN[c.iso3] || c.agenda || 'National growth & stability'}"`,
+    ko: `${c.flag} ${c.nameKo} 국정 상황실 가동 — 핵심 과제: "${c.agenda || '국정 안정 및 성장'}"`
+  }, 'domestic');
   showToast(L(`👑 Now ruling ${c.flag} ${cName(c)} · 3 Mandates assigned`, `👑 ${c.flag} ${cName(c)} 취임 · 국정과제 3종 부여`), 'info');
   updateTopHud(); renderSidePanels(); saveGame(true);
   openInaugurationModal(c, state.scenario);
@@ -3574,8 +3619,11 @@ function spawnUltimatum() {
   SFX.play('alert');
   spawnGlobePulse(ult.fromIso, '#f59e0b', 42);
   spawnTransientArc(ult.fromIso, pc.iso3, '#f59e0b', 2200);
-  spawnGlobeCallout(ult.fromIso, L('⚠️ Ultimatum!', '⚠️ 최후통첩!'), '#fbbf24');
-  pushNews(L(`[Ultimatum] ${fc.flag} ${cName(fc)}: "${ultTitle(ult)}" (30-day deadline — click ! pin on globe)`, `[긴급 최후통첩] ${fc.flag} ${cName(fc)}: "${ultTitle(ult)}" (회신 시한 30일 — 지구본 ! 핀 클릭)`), 'diplomacy');
+  spawnGlobeCallout(ult.fromIso, { en: '⚠️ Ultimatum!', ko: '⚠️ 최후통첩!' }, '#fbbf24');
+  pushNews({
+    en: `[Ultimatum] ${fc.flag} ${COUNTRY_EN[fc.iso3] || fc.nameKo}: "${ult.titleEn || ult.title}" (30-day deadline — click ! pin on globe)`,
+    ko: `[긴급 최후통첩] ${fc.flag} ${fc.nameKo}: "${ult.title}" (회신 시한 30일 — 지구본 ! 핀 클릭)`
+  }, 'diplomacy');
   showToast(L(`⚠️ Diplomatic Ultimatum from ${fc.flag} ${cName(fc)}! (! pin)`, `⚠️ ${fc.flag} ${cName(fc)} 외교 최후통첩 도착! (지구본 ! 핀)`), 'warn');
 }
 
@@ -3777,8 +3825,11 @@ function spawnGlobeHotspot() {
   if (state.daysElapsed > 0) SFX.play('hotspot');
   spawnGlobePulse(tc.lat, tc.lng, 36, pick.col);
   spawnParticleBurst(tc.lat, tc.lng, pick.col, 10);
-  spawnGlobeCallout(tc.lat, tc.lng, `${pick.icon} ${L(pick.shortEn, pick.short)}!`, pick.col);
-  pushNews(L(`[Globe Hotspot] "${pick.titleEn}" spotted near ${tc.flag} ${cName(tc)} (click ${pick.icon} pin)`, `[지구본 현장 기회] ${tc.flag} ${cName(tc)} 인근 "${pick.title}" 포착 (지구본 ${pick.icon} 핀 클릭)`), 'global');
+  spawnGlobeCallout(tc.lat, tc.lng, { en: `${pick.icon} ${pick.shortEn}!`, ko: `${pick.icon} ${pick.short}!` }, pick.col);
+  pushNews({
+    en: `[Globe Hotspot] "${pick.titleEn}" spotted near ${tc.flag} ${COUNTRY_EN[tc.iso3] || tc.nameKo} (click ${pick.icon} pin)`,
+    ko: `[지구본 현장 기회] ${tc.flag} ${tc.nameKo} 인근 "${pick.title}" 포착 (지구본 ${pick.icon} 핀 클릭)`
+  }, 'global');
 }
 
 window.openHotspotModal = hsId => {
@@ -3824,10 +3875,13 @@ window.resolveHotspot = (hsId, optIdx) => {
   SFX.play('fanfare');
   spawnTransientArc(pc.iso3, hs.iso, tpl.col || '#38bdf8', 2200);
   spawnParticleBurst(hs.lat, hs.lng, tpl.col || '#38bdf8', 14);
-  spawnGlobeCallout(hs.lat, hs.lng, `${tpl.icon} ${L('Deal Sealed!', '체결 완료!')}`, tpl.col || '#10b981');
+  spawnGlobeCallout(hs.lat, hs.lng, { en: `${tpl.icon} Deal Sealed!`, ko: `${tpl.icon} 체결 완료!` }, tpl.col || '#10b981');
   const sh = L(tpl.shortEn, tpl.short);
   addChronicle(`${tpl.icon} ${L('Hotspot:', '현장 개입:')} ${sh} — "${L(opt.lblEn, opt.lbl).replace(/^[①②]\s*/,'')}"`);
-  pushNews(L(`[Hotspot Deal] ${cName(pc)} completes "${tpl.titleEn}"`, `[현장 결단] ${cName(pc)}, "${tpl.title}" 참여 완료`), 'economy');
+  pushNews({
+    en: `[Hotspot Deal] ${COUNTRY_EN[pc.iso3] || pc.nameKo} completes "${tpl.titleEn}"`,
+    ko: `[현장 결단] ${pc.nameKo}, "${tpl.title}" 참여 완료`
+  }, 'economy');
   showToast(L(`${tpl.icon} ${sh} completed!`, `${tpl.icon} ${sh} 현장 개입 완료!`), 'success');
   updateHotspotBanner();
   closeModal(); setSpeed(state.prevSpeed || 1); evaluateMandates(); checkAchievements(); updateTopHud(); renderSidePanels(); saveGame(true);
@@ -3855,7 +3909,7 @@ function triggerLivingWorldPulse() {
   spawnTransientArc(aIso, bIso, col, 2600);
   spawnGlobePulse(bIso, col, 26);
   spawnParticleBurst(bIso, col, 6);
-  spawnGlobeCallout(bIso, L(lblEn, lblKo), col);
+  spawnGlobeCallout(bIso, { en: lblEn, ko: lblKo }, col);
 }
 
 // ---------------- 국정과제(Mandate) & 승패/임기 결산 엔딩 모달 ----------------
@@ -5198,9 +5252,9 @@ function buildPolicyHtml(c) {
           const cdLeft = Math.max(0, (state.cardCooldowns[tc.id] || 0) - state.daysElapsed);
           const ready = cdLeft === 0 && c.pcap >= tc.cost;
           return `<button onclick="execTrumpCard('${tc.id}')" class="w-full p-2 rounded-lg bg-[var(--card)] border ${ready ? 'border-sky-400/50' : 'border-[var(--border)] opacity-70'} text-left space-y-0.5">
-            <div class="flex justify-between items-center gap-1">
-              <span class="font-bold text-[11.5px]">${tc.icon} ${evField(tc, 'name')}</span>
-              <span class="num font-mono text-[10px] px-1.5 py-0.5 rounded ${cdLeft > 0 ? 'bg-[var(--secondary)] text-[var(--muted-foreground)]' : ready ? 'bg-sky-500/20 text-sky-300 font-bold' : 'bg-rose-500/20 text-rose-300'}">${cdLeft > 0 ? L(`CD ${cdLeft}d`, `쿨타임 ${cdLeft}일`) : L(`Cap -${tc.cost}`, `자본 -${tc.cost}`)}</span>
+            <div class="flex justify-between items-center gap-1.5">
+              <span class="font-bold text-[11.5px] min-w-0">${tc.icon} ${evField(tc, 'name')}</span>
+              <span class="num font-mono text-[10px] px-1.5 py-0.5 rounded whitespace-nowrap shrink-0 ${cdLeft > 0 ? 'bg-[var(--secondary)] text-[var(--muted-foreground)]' : ready ? 'bg-sky-500/20 text-sky-300 font-bold' : 'bg-rose-500/20 text-rose-300'}" style="white-space:nowrap;flex-shrink:0;">${cdLeft > 0 ? L(`CD ${cdLeft}d`, `쿨타임 ${cdLeft}일`) : L(`Cap -${tc.cost}`, `자본 -${tc.cost}`)}</span>
             </div>
             <div class="text-[10px] text-[var(--muted-foreground)]">${evField(tc, 'eff')}</div>
           </button>`;
@@ -5937,7 +5991,7 @@ window.openNewsHistory = cat => {
   openModal(`📰 ${L('Live Global & Domestic News Timeline', '실시간 국정·국제정세 타임라인 로그')}`, `
     <div class="flex flex-wrap gap-1">${cats.map(([k,lb]) => `<button onclick="openNewsHistory('${k}')" class="px-2.5 py-1 rounded text-xs font-bold ${cat===k?'bg-[var(--primary)] text-[var(--primary-foreground)]':'bg-[var(--secondary)]'}">${lb}</button>`).join('')}</div>
     <div class="space-y-1.5 max-h-[55vh] overflow-y-auto">
-      ${filtered.map(n => `<div class="p-2 rounded bg-[var(--background)] border border-[var(--border)]"><span class="num font-mono text-[11px] text-[var(--muted-foreground)]">[${n.date}]</span> ${n.text}</div>`).join('') || `<div class="text-[var(--muted-foreground)]">${L('No dispatches in this category yet.', '해당 카테고리의 속보가 없습니다.')}</div>`}
+      ${filtered.map(n => `<div class="p-2 rounded bg-[var(--background)] border border-[var(--border)]"><span class="num font-mono text-[11px] text-[var(--muted-foreground)]">[${n.date}]</span> ${newsText(n)}</div>`).join('') || `<div class="text-[var(--muted-foreground)]">${L('No dispatches in this category yet.', '해당 카테고리의 속보가 없습니다.')}</div>`}
     </div>`);
 };
 
@@ -6067,7 +6121,10 @@ window.startScenario = scId => {
   updateHotspotBanner();
   spawnGlobeHotspot();
   addChronicle(L(`Started scenario [${scId}]`, `시나리오 [${scId}] 시작`));
-  pushNews(L(`Scenario loaded — ${cName(curIso)} Situation Room active`, `시나리오 전환 완료 — ${cName(curIso)} 비상 국정 상황실 가동`), 'global');
+  pushNews({
+    en: `Scenario loaded — ${COUNTRY_EN[curIso] || countries[curIso].nameKo} Situation Room active`,
+    ko: `시나리오 전환 완료 — ${countries[curIso].nameKo} 비상 국정 상황실 가동`
+  }, 'global');
   showToast(L('🌍 New scenario started — 3 Mandates assigned', '🌍 새 시나리오 시작 — 국정과제 3종 부여'), 'info');
   renderLegend(); selectCountry(curIso, false); updateTopHud(); renderSidePanels(); saveGame(true);
   openInaugurationModal(countries[curIso], scId);
@@ -6463,7 +6520,10 @@ if (!loadGame()) {
     ['국정데일리', '🇰🇷 2026 새 국정 상황실 가동… AI·반도체 초격차와 물가 안정 시험대', '국책 메가프로젝트 착공·7대 계층 여론 관리·강대국 외교 압박 동시 대응 주목']
   );
   addChronicle(L('🇰🇷 South Korea Situation Room activated', '🇰🇷 대한민국 국정 상황실 가동'));
-  pushNews(L('3D Globe Situation Room active — Track 🎯 Mandates, 🏗️ Megaprojects & 💎 Live Globe Hotspots', '3D 지구본 상황실 가동 — 🎯 국정과제 · 🏗️ 메가프로젝트 · 💎 지구본 현장 기회 핀에 대응하십시오'), 'global');
+  pushNews({
+    en: '3D Globe Situation Room active — Track 🎯 Mandates, 🏗️ Megaprojects & 💎 Live Globe Hotspots',
+    ko: '3D 지구본 상황실 가동 — 🎯 국정과제 · 🏗️ 메가프로젝트 · 💎 지구본 현장 기회 핀에 대응하십시오'
+  }, 'global');
   spawnGlobeHotspot();
   triggerLivingWorldPulse();
 } else {
