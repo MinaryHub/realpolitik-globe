@@ -519,7 +519,7 @@ function buildFreshWorld(scenarioId = 'default') {
     const [a, b, trust, trade, ally, fta, sanc, arms, issue] = r;
     relations[pairKey(a, b)] = {
       a: a < b ? a : b, b: a < b ? b : a, trust, trade, ally: !!ally, fta: !!fta,
-      sanc: sanc ? sanc.split(',') : [], arms: arms ? arms.split(',') : [], tariff: 0, issue
+      sanc: sanc ? sanc.split(',') : [], arms: arms ? arms.split(',') : [], tariff: 0, tariffBy: [], issue
     };
   }
 
@@ -587,7 +587,7 @@ function getRel(a, b) {
   const k = pairKey(a, b);
   if (relations[k]) return relations[k];
   const ca = countries[a], cb = countries[b];
-  if (!ca || !cb) return { a, b, trust: 0, trade: 0.2, ally: false, fta: false, sanc: [], arms: [], tariff: 0, issue: L('General trade & diplomacy','일반 통상·외교 관계') };
+  if (!ca || !cb) return { a, b, trust: 0, trade: 0.2, ally: false, fta: false, sanc: [], arms: [], tariff: 0, tariffBy: [], issue: L('General trade & diplomacy','일반 통상·외교 관계') };
   const shared = ca.blocs.filter(x => cb.blocs.includes(x));
   const tr = clamp(10 + (shared.length ? 35 : 0) + (ca.region === cb.region ? 10 : 0), -90, 90);
   const trade = Number(clamp(Math.sqrt(ca.gdpB * cb.gdpB) * 0.012 * (ca.region === cb.region ? 1.4 : 0.65), 0.1, 320).toFixed(1));
@@ -595,9 +595,13 @@ function getRel(a, b) {
     a: a < b ? a : b, b: a < b ? b : a, trust: tr, trade,
     ally: shared.includes('NATO') || shared.includes('GCC'),
     fta: shared.includes('EU') || shared.includes('ASEAN') || shared.includes('USMCA'),
-    sanc: [], arms: [], tariff: 0, issue: shared.length ? shared.join('·') + L(' multilateral partner',' 다자 파트너') : L('Bilateral working trade ties','양자 실무 교역 관계')
+    sanc: [], arms: [], tariff: 0, tariffBy: [], issue: shared.length ? shared.join('·') + L(' multilateral partner',' 다자 파트너') : L('Bilateral working trade ties','양자 실무 교역 관계')
   };
   return relations[k];
+}
+function ensureTariffBy(r, fallbackIso = null) {
+  if (!Array.isArray(r.tariffBy)) r.tariffBy = r.tariff && fallbackIso ? [fallbackIso] : [];
+  return r.tariffBy;
 }
 
 const state = {
@@ -605,7 +609,7 @@ const state = {
   dateMs: Date.UTC(2026, 0, 1), nextElectionMs: Date.UTC(2028, 3, 15),
   termEndMs: Date.UTC(2030, 0, 1),
   speed: 1, prevSpeed: 1, daysElapsed: 0, lastEventDay: 0, lastUltDay: 0, lastShockDay: 0, lastCrisisDay: -90, lastFactionDay: -60, lastCovertDay: -30, lastAddressDay: -90, lastResignDay: -90,
-  lastHotspotDay: 0, lastAmbientDay: 0, lastWaveId: '',
+  lastHotspotDay: 0, lastAmbientDay: 0, lastWaveId: '', lastWorldAiDay: 0,
   defcon: 4, startSnap: null, endless: false, ended: false,
   prevHud: null,
   market: { oil: 78, fedRate: 3.75, vix: 18, aiBoom: 68 },
@@ -617,6 +621,8 @@ const state = {
   seenEvents: [],
   seenUlts: [],
   storyQueue: [],
+  pendingReactions: [],
+  aidCooldowns: {},
   cardCooldowns: {},
   autoSpin: true,
   autoPilot: false,
@@ -2516,6 +2522,7 @@ function buildSavePayload(customLabel = '') {
     startSnap: state.startSnap, market: state.market, marketHist: state.marketHist, advisorTrust: state.advisorTrust, lastAddressDay: state.lastAddressDay, lastResignDay: state.lastResignDay, summitMeta: state.summitMeta,
     mandates: state.mandates, ultimatums: state.ultimatums, hotspots: state.hotspots, endless: state.endless,
     seenEvents: state.seenEvents, seenUlts: state.seenUlts, storyQueue: state.storyQueue,
+    pendingReactions: state.pendingReactions, aidCooldowns: state.aidCooldowns, lastWorldAiDay: state.lastWorldAiDay,
     cardCooldowns: state.cardCooldowns, autoSpin: state.autoSpin, autoPilot: state.autoPilot, activePreset: state.activePreset,
     projects: state.projects, traits: state.traits, factionStress: state.factionStress, headline: state.headline,
     nukeProg: state.nukeProg, nukeDetected: state.nukeDetected, covertSuccess: state.covertSuccess,
@@ -2556,7 +2563,10 @@ function applySavePayload(d) {
     countries[d.playerIso] = { ...countries[d.playerIso], ...d.playerCountry, vec: countries[d.playerIso].vec };
   }
   if (Array.isArray(d.customRels)) {
-    for (const r of d.customRels) relations[pairKey(r.a, r.b)] = r;
+    for (const r of d.customRels) {
+      if (!Array.isArray(r.tariffBy)) r.tariffBy = r.tariff ? [state.playerIso] : [];
+      relations[pairKey(r.a, r.b)] = r;
+    }
   }
   state.mandates = Array.isArray(d.mandates) && d.mandates.length ? d.mandates : generateMandates(state.playerIso);
   state.ultimatums = Array.isArray(d.ultimatums) ? d.ultimatums : [];
@@ -2564,6 +2574,9 @@ function applySavePayload(d) {
   state.seenEvents = Array.isArray(d.seenEvents) ? d.seenEvents : [];
   state.seenUlts = Array.isArray(d.seenUlts) ? d.seenUlts : [];
   state.storyQueue = Array.isArray(d.storyQueue) ? d.storyQueue : [];
+  state.pendingReactions = Array.isArray(d.pendingReactions) ? d.pendingReactions : [];
+  state.aidCooldowns = d.aidCooldowns && typeof d.aidCooldowns === 'object' ? d.aidCooldowns : {};
+  state.lastWorldAiDay = Number(d.lastWorldAiDay || 0);
   state.cardCooldowns = d.cardCooldowns && typeof d.cardCooldowns === 'object' ? d.cardCooldowns : {};
   state.autoSpin = d.autoSpin !== undefined ? !!d.autoSpin : true;
   state.autoPilot = !!d.autoPilot;
@@ -3446,6 +3459,9 @@ function switchRulingNation(iso) {
   state.seenEvents = [];
   state.seenUlts = [];
   state.storyQueue = [];
+  state.pendingReactions = [];
+  state.aidCooldowns = {};
+  state.lastWorldAiDay = state.daysElapsed;
   state.cardCooldowns = {};
   state.activePreset = null;
   state.projects = [];
@@ -3910,6 +3926,387 @@ function triggerLivingWorldPulse() {
   spawnGlobePulse(bIso, col, 26);
   spawnParticleBurst(bIso, col, 6);
   spawnGlobeCallout(bIso, { en: lblEn, ko: lblKo }, col);
+}
+
+// ---------------- 🧠 살아있는 AI 외교·보복 루프 & 자율 강대국 정세 엔진 ----------------
+function getAidCost(pc) {
+  const fx = Number(clamp((pc ? pc.gdpB : 500) * 0.004, 1.0, 4.0).toFixed(1));
+  return { fx, pcap: 5, fisc: 0.15, cd: 60 };
+}
+
+function scheduleAiReaction(actorIso, kind, delayDays, meta = {}) {
+  if (!actorIso || actorIso === state.playerIso || !countries[actorIso]) return;
+  if (!Array.isArray(state.pendingReactions)) state.pendingReactions = [];
+  if (state.pendingReactions.some(rx => rx.actorIso === actorIso && rx.kind === kind)) return;
+  state.pendingReactions.push({
+    id: 'rx-' + Date.now() + '-' + Math.floor(Math.random() * 999),
+    dueDay: state.daysElapsed + Math.max(1, delayDays),
+    actorIso,
+    kind,
+    meta
+  });
+}
+
+function processAiReactions() {
+  if (!Array.isArray(state.pendingReactions) || !state.pendingReactions.length) return;
+  const due = [];
+  const keep = [];
+  for (const rx of state.pendingReactions) {
+    if (state.daysElapsed >= rx.dueDay) due.push(rx);
+    else keep.push(rx);
+  }
+  if (!due.length) return;
+  state.pendingReactions = keep;
+
+  let changed = false;
+  const pc = countries[state.playerIso];
+  if (!pc) return;
+  const pcEn = COUNTRY_EN[pc.iso3] || pc.nameKo;
+
+  for (const rx of due) {
+    const ac = countries[rx.actorIso];
+    if (!ac || ac.iso3 === pc.iso3) continue;
+    const r = getRel(pc.iso3, ac.iso3);
+    const acEn = COUNTRY_EN[ac.iso3] || ac.nameKo;
+
+    if (rx.kind === 'counter_sanction') {
+      if (!r.sanc.includes(pc.iso3) || r.sanc.includes(ac.iso3)) continue;
+      r.sanc.push(ac.iso3);
+      r.trust = clamp(r.trust - 8, -100, 100);
+      r.trade = Number(Math.max(0.2, r.trade * 0.85).toFixed(1));
+      if (r.trade >= 10) {
+        pc.groups.capital = clamp(pc.groups.capital - 3, 6, 96);
+        pc.groups.smallBiz = clamp(pc.groups.smallBiz - 2, 6, 96);
+      }
+      SFX.play('alert');
+      spawnTransientArc(ac.iso3, pc.iso3, '#f43f5e', 2400);
+      spawnGlobePulse(ac.iso3, '#f43f5e', 34);
+      spawnGlobeCallout(ac.iso3, { en: '🚫 Counter-Sanction!', ko: '🚫 맞제재 보복!' }, '#f43f5e');
+      pushNews({
+        en: `[Counter-Sanction] ${ac.flag} ${acEn} imposes retaliatory export & financial sanctions on ${pcEn} (Trade $${r.trade}B · Trust ${r.trust})`,
+        ko: `[맞제재 보복] ${ac.flag} ${ac.nameKo}, ${pc.nameKo} 대상 보복 수출통제·금융제재 전격 발동 (교역 $${r.trade}B · 신뢰 ${r.trust})`
+      }, 'diplomacy');
+      showToast(L(`🚫 ${ac.flag} ${acEn} hit back with counter-sanctions!`, `🚫 ${ac.flag} ${ac.nameKo}, 맞제재 보복 발동!`), 'danger');
+      if (ac.gdpB >= 1000) {
+        setHeadline(L('Global Diplomatic Wire', '국제외교일보'), L(`${acEn} Retaliates with Sweeping Sanctions Against ${pcEn}`, `${acEn}, ${pcEn}에 전면 맞제재 보복 단행`), L('Trade contracts 15% · Corporate & small-business sentiment strained', '양자 교역 15% 위축 · 수출기업 및 소상공인 여론 충격 우려'), 'danger');
+        addChronicle(L(`${ac.flag} ${acEn} launched retaliatory counter-sanctions`, `${ac.flag} ${ac.nameKo} 맞제재 보복 발동`));
+      }
+      changed = true;
+    } else if (rx.kind === 'reciprocal_unsanction') {
+      if (r.sanc.includes(pc.iso3) || !r.sanc.includes(ac.iso3) || r.trust < -40) continue;
+      r.sanc = r.sanc.filter(x => x !== ac.iso3);
+      r.trust = clamp(r.trust + 6, -100, 100);
+      r.trade = Number((r.trade * 1.15).toFixed(1));
+      SFX.play('coin');
+      spawnTransientArc(ac.iso3, pc.iso3, '#10b981', 2000);
+      spawnGlobeCallout(ac.iso3, { en: '🕊️ Reciprocal Relief', ko: '🕊️ 상응 제재 해제' }, '#10b981');
+      pushNews({
+        en: `[Reciprocal Relief] ${ac.flag} ${acEn} lifts retaliatory sanctions on ${pcEn} (Trade $${r.trade}B · Trust +6)`,
+        ko: `[상응 제재 해제] ${ac.flag} ${ac.nameKo}, 대${pc.nameKo} 맞제재 철회 (교역 $${r.trade}B · 신뢰 +6)`
+      }, 'diplomacy');
+      showToast(L(`🕊️ ${ac.flag} ${acEn} lifted retaliatory sanctions!`, `🕊️ ${ac.flag} ${ac.nameKo}, 상응 제재 해제!`), 'success');
+      changed = true;
+    } else if (rx.kind === 'counter_tariff') {
+      const tb = ensureTariffBy(r, pc.iso3);
+      if (!tb.includes(pc.iso3) || tb.includes(ac.iso3)) continue;
+      tb.push(ac.iso3);
+      r.tariff = 25;
+      r.trust = clamp(r.trust - 6, -100, 100);
+      r.trade = Number(Math.max(0.2, r.trade * 0.85).toFixed(1));
+      const ratio = r.trade / Math.max(80, pc.gdpB);
+      pc.grw = Number(clamp(pc.grw - clamp(ratio * 1.4, 0.08, 0.35), -12, 12).toFixed(2));
+      pc.inf = Number(clamp(pc.inf + clamp(ratio * 1.2, 0.08, 0.30), -1.5, 95).toFixed(2));
+      SFX.play('alert');
+      spawnTransientArc(ac.iso3, pc.iso3, '#f59e0b', 2400);
+      spawnGlobePulse(ac.iso3, '#f59e0b', 34);
+      spawnGlobeCallout(ac.iso3, { en: '📦 Counter-Tariff +25%!', ko: '📦 +25% 맞관세 보복!' }, '#f59e0b');
+      pushNews({
+        en: `[Tariff Clash] ${ac.flag} ${acEn} slaps +25% retaliatory tariff on ${pcEn} goods (Growth & CPI hit)`,
+        ko: `[관세 충돌] ${ac.flag} ${ac.nameKo}, ${pc.nameKo}산 품목에 +25% 맞관세 보복 부과 (성장률·물가 타격)`
+      }, 'economy');
+      showToast(L(`📦 ${ac.flag} ${acEn} retaliated with +25% counter-tariff!`, `📦 ${ac.flag} ${ac.nameKo}, +25% 맞관세 보복!`), 'warn');
+      changed = true;
+    } else if (rx.kind === 'reciprocal_untariff') {
+      const tb = ensureTariffBy(r);
+      if (tb.includes(pc.iso3) || !tb.includes(ac.iso3) || r.trust < -35) continue;
+      r.tariffBy = tb.filter(x => x !== ac.iso3);
+      r.tariff = r.tariffBy.length ? 25 : 0;
+      r.trust = clamp(r.trust + 5, -100, 100);
+      r.trade = Number((r.trade * 1.12).toFixed(1));
+      spawnTransientArc(ac.iso3, pc.iso3, '#10b981', 2000);
+      spawnGlobeCallout(ac.iso3, { en: '📦 Tariff Truce', ko: '📦 관세 휴전' }, '#10b981');
+      pushNews({
+        en: `[Tariff Truce] ${ac.flag} ${acEn} drops retaliatory duties on ${pcEn} (Trade $${r.trade}B · Trust +5)`,
+        ko: `[관세 휴전] ${ac.flag} ${ac.nameKo}, 대${pc.nameKo} 맞관세 철회 (교역 $${r.trade}B · 신뢰 +5)`
+      }, 'economy');
+      showToast(L(`📦 ${ac.flag} ${acEn} ended its counter-tariff!`, `📦 ${ac.flag} ${ac.nameKo}, 맞관세 철회·휴전!`), 'success');
+      changed = true;
+    } else if (rx.kind === 'proxy_blowback') {
+      const enemyIso = rx.meta && rx.meta.enemyIso;
+      const ec = enemyIso ? countries[enemyIso] : null;
+      const ecEn = ec ? (COUNTRY_EN[ec.iso3] || ec.nameKo) : (enemyIso || 'rival');
+      const ecKo = ec ? ec.nameKo : (enemyIso || '상대국');
+      r.trust = clamp(r.trust - 8, -100, 100);
+      if (ac.gdpB >= 350 && !r.sanc.includes(ac.iso3)) {
+        r.sanc.push(ac.iso3);
+        r.trade = Number(Math.max(0.2, r.trade * 0.85).toFixed(1));
+      }
+      if (state.ultimatums.length < 2 && !state.ultimatums.some(u => u.fromIso === ac.iso3)) {
+        state.ultimatums.push({
+          id: 'ult-pb-' + Date.now() + '-' + Math.floor(Math.random() * 999),
+          tplId: 'proxy_blowback_' + ac.iso3,
+          fromIso: ac.iso3,
+          kind: 'provocation',
+          title: `${ac.nameKo}의 대${ecKo} 군수지원 중단 최후통첩`,
+          titleEn: `${acEn} Ultimatum: Halt Arms Shipments to ${ecEn}`,
+          desc: `${ac.nameKo}가 ${pc.nameKo}의 대${ecKo} 전략 군수지원을 적대 행위로 규정하고 즉각적인 무기 공급 중단을 경고했습니다.`,
+          descEn: `${acEn} brands ${pcEn}'s arms shipments to ${ecEn} a hostile act and warns of escalating retaliation unless halted.`,
+          daysLeft: 25
+        });
+        updateUltimatumBanner();
+      }
+      SFX.play('alert');
+      spawnTransientArc(ac.iso3, pc.iso3, '#f43f5e', 2400);
+      spawnGlobePulse(ac.iso3, '#f43f5e', 38);
+      spawnGlobeCallout(ac.iso3, { en: '⚠️ Proxy Retaliation!', ko: '⚠️ 대리전 보복 경고!' }, '#f43f5e');
+      pushNews({
+        en: `[Proxy Blowback] ${ac.flag} ${acEn} retaliates over ${pcEn}'s arms aid to ${ecEn} (Trust -8${ac.gdpB >= 350 ? ' · Sanctions' : ''})`,
+        ko: `[대리전 보복] ${ac.flag} ${ac.nameKo}, ${pc.nameKo}의 대${ecKo} 군수지원에 강력 반발·보복 (신뢰 -8${ac.gdpB >= 350 ? ' · 맞제재' : ''})`
+      }, 'war');
+      showToast(L(`⚠️ ${ac.flag} ${acEn} retaliated against your arms aid!`, `⚠️ ${ac.flag} ${ac.nameKo}, 군수지원 보복 경고!`), 'danger');
+      changed = true;
+    } else if (rx.kind === 'ally_war_backlash') {
+      const targetIso = rx.meta && rx.meta.targetIso;
+      const tc = targetIso ? countries[targetIso] : null;
+      const tcEn = tc ? (COUNTRY_EN[tc.iso3] || tc.nameKo) : (targetIso || 'target');
+      const tcKo = tc ? tc.nameKo : (targetIso || '상대국');
+      r.trust = clamp(r.trust - 16, -100, 100);
+      if (!r.sanc.includes(ac.iso3)) {
+        r.sanc.push(ac.iso3);
+        r.trade = Number(Math.max(0.2, r.trade * 0.72).toFixed(1));
+      }
+      SFX.play('alert');
+      spawnTransientArc(ac.iso3, pc.iso3, '#ef4444', 2500);
+      spawnGlobeCallout(ac.iso3, { en: '🚫 Allied Sanctions!', ko: '🚫 동맹국 제재 보복!' }, '#ef4444');
+      pushNews({
+        en: `[Allied Backlash] ${ac.flag} ${acEn} sanctions ${pcEn} for invading ${tcEn} (Trust -16 · Trade -28%)`,
+        ko: `[동맹국 제재 보복] ${ac.flag} ${ac.nameKo}, ${tcKo} 침공 규탄 및 대${pc.nameKo} 제재 발동 (신뢰 -16 · 교역 -28%)`
+      }, 'war');
+      showToast(L(`🚫 ${ac.flag} ${acEn} sanctioned you for attacking ${tcEn}!`, `🚫 ${ac.flag} ${ac.nameKo}, ${tcKo} 개전 규탄 제재!`), 'danger');
+      changed = true;
+    }
+  }
+  if (changed) {
+    updateTopHud();
+    renderSidePanels();
+    saveGame(true);
+  }
+}
+
+const AI_MAJOR_POWERS = ['USA','CHN','RUS','DEU','FRA','GBR','JPN','IND','SAU','BRA','TUR','IRN','AUS','POL','ISR','IDN'];
+const AI_FLASHPOINTS = [
+  { att: 'CHN', def: 'TWN', cp: 't', titleKo: '대만해협 군사 충돌', titleEn: 'Taiwan Strait Armed Clash' },
+  { att: 'ISR', def: 'IRN', cp: 'h', titleKo: '이스라엘-이란 직접 교전', titleEn: 'Israel–Iran Direct Clash' },
+  { att: 'IND', def: 'PAK', cp: 'm', titleKo: '카슈미르 인-파 국경 분쟁', titleEn: 'India–Pakistan Kashmir Clash' },
+  { att: 'PRK', def: 'KOR', cp: 'k', titleKo: '한반도 NLL·접경 충돌', titleEn: 'Korean Peninsula Border Clash' },
+  { att: 'SAU', def: 'IRN', cp: 'h', titleKo: '페르시아만 해상·드론 교전', titleEn: 'Persian Gulf Maritime Clash' },
+  { att: 'ETH', def: 'EGY', cp: 's', titleKo: '나일강·홍해 전략 분쟁', titleEn: 'Nile & Red Sea Strategic Clash' },
+  { att: 'VEN', def: 'GUY', cp: 'p', titleKo: '남미 에세키보 자원 분쟁', titleEn: 'Essequibo Resource Conflict' }
+];
+
+function stepAutonomousWorldAi() {
+  state.lastWorldAiDay = state.daysElapsed;
+  const pIso = state.playerIso;
+  const isAtWar = (a, b) => wars.some(w => w.active && ((w.att === a && w.def === b) || (w.att === b && w.def === a)));
+  const activeWars = wars.filter(w => w.active);
+  const nameOf = iso => (countries[iso] ? countries[iso].nameKo : iso);
+  const enOf = iso => (COUNTRY_EN[iso] || nameOf(iso));
+
+  // 우선 체크: 신뢰가 임계 이하로 냉각된 화약고에서 자율 국지전 발발 (플레이어 국가 제외)
+  if (activeWars.length < 3) {
+    const hotFps = AI_FLASHPOINTS.filter(fp =>
+      fp.att !== pIso && fp.def !== pIso &&
+      countries[fp.att] && countries[fp.def] &&
+      !isAtWar(fp.att, fp.def) &&
+      getRel(fp.att, fp.def).trust <= -55
+    );
+    const warChance = state.difficulty === 'hardcore' ? 0.42 : 0.32;
+    if (hotFps.length && Math.random() < warChance) {
+      const fp = hotFps[Math.floor(Math.random() * hotFps.length)];
+      const ca = countries[fp.att], cd = countries[fp.def];
+      const attSup = AI_MAJOR_POWERS.filter(k => k !== pIso && k !== fp.att && k !== fp.def && (getRel(k, fp.att).ally || getRel(k, fp.att).trust >= 65));
+      const defSup = AI_MAJOR_POWERS.filter(k => k !== pIso && k !== fp.att && k !== fp.def && !attSup.includes(k) && (getRel(k, fp.def).ally || getRel(k, fp.def).trust >= 65));
+      wars.unshift({
+        id: 'war-ai-' + Date.now() + '-' + Math.floor(Math.random() * 999),
+        title: fp.titleKo, titleEn: fp.titleEn,
+        att: fp.att, def: fp.def, attSup, defSup,
+        score: 4, mom: 0.02, attPos: 'offensive', defPos: 'defense',
+        sanc: clamp(defSup.length * 12 + 18, 15, 90),
+        lat: (ca.lat + cd.lat) / 2, lng: (ca.lng + cd.lng) / 2, active: true,
+        report: `자율 분쟁 발발: ${ca.nameKo}와 ${cd.nameKo}(본토결속 ${cd.homeRes}) 간 무력 충돌이 개시되어 글로벌 공급망이 요동칩니다.`,
+        reportEn: `Autonomous Clash: Armed conflict erupted between ${enOf(fp.att)} and ${enOf(fp.def)} (resolve ${cd.homeRes}), rattling global supply chains.`
+      });
+      const cp = CHOKEPOINTS.find(x => x.id === fp.cp);
+      if (cp) cp.dis = clamp(cp.dis + 18, 4, 95);
+      state.market.vix = clamp(state.market.vix + 5, 11, 65);
+      if (fp.cp === 'h' || fp.cp === 's') state.market.oil = clamp(state.market.oil + 6, 48, 155);
+      pushMarketHist();
+      state.defcon = computeDefcon();
+      SFX.play('war');
+      spawnGlobePulse(fp.def, '#ef4444', 52);
+      spawnTransientArc(fp.att, fp.def, '#ef4444', 3200);
+      spawnGlobeCallout(fp.def, { en: '⚔️ War Erupted!', ko: '⚔️ 국지전 발발!' }, '#ef4444');
+      pushNews({
+        en: `[BREAKING WAR] ${fp.titleEn} erupts between ${ca.flag} ${enOf(fp.att)} & ${cd.flag} ${enOf(fp.def)} (VIX ${state.market.vix} · DEFCON ${state.defcon})`,
+        ko: `[긴급 개전] ${fp.titleKo} 발발! ${ca.flag} ${ca.nameKo}-${cd.flag} ${cd.nameKo} 교전 개시 (VIX ${state.market.vix} · DEFCON ${state.defcon})`
+      }, 'war');
+      addChronicle(L(`⚔️ Global Flashpoint War: ${fp.titleEn}`, `⚔️ 국제 국지전 발발: ${fp.titleKo}`));
+      setHeadline(L('Global Crisis Wire', '글로벌위기특보'), L(`⚔️ ${fp.titleEn} Erupts!`, `⚔️ ${fp.titleKo} 전격 발발!`), L('Maritime friction & VIX spike — choose whether to sanction or send arms aid', '해상 마찰 및 변동성 급등 — 제재·군수지원 개입 여부 주목'), 'danger');
+      showToast(L(`⚔️ New War: ${fp.titleEn}!`, `⚔️ 신규 분쟁 발발: ${fp.titleKo}!`), 'danger');
+      updateTopHud(); renderSidePanels();
+      return;
+    }
+  }
+
+  // 가능한 자율 외교 액션 후보 구성 (모두 플레이어 국가 제외)
+  const actions = [];
+  const majors = AI_MAJOR_POWERS.filter(k => k !== pIso && countries[k] && countries[k].gdpB >= 400);
+
+  const tradeWarPairs = [];
+  for (let i = 0; i < majors.length; i++) {
+    for (let j = i + 1; j < majors.length; j++) {
+      const a = majors[i], b = majors[j];
+      const r = getRel(a, b);
+      const tb = ensureTariffBy(r);
+      if (r.trust <= -10 && !isAtWar(a, b) && !(tb.includes(a) && tb.includes(b))) tradeWarPairs.push([a, b, r]);
+    }
+  }
+  if (tradeWarPairs.length) actions.push('trade_war');
+
+  const escFps = AI_FLASHPOINTS.filter(fp =>
+    fp.att !== pIso && fp.def !== pIso &&
+    countries[fp.att] && countries[fp.def] &&
+    !isAtWar(fp.att, fp.def) &&
+    getRel(fp.att, fp.def).trust > -75
+  );
+  if (escFps.length) actions.push('flashpoint_escalate');
+
+  const sancOpts = [];
+  for (const w of activeWars) {
+    if (w.att === pIso) continue;
+    for (const m of majors) {
+      if (m === w.att || m === w.def) continue;
+      const r = getRel(m, w.att);
+      if (r.trust <= 0 && !r.sanc.includes(m)) sancOpts.push([w, m, r]);
+    }
+  }
+  if (sancOpts.length) actions.push('sanctions_coalition');
+
+  const pactPairs = [];
+  for (let i = 0; i < majors.length; i++) {
+    for (let j = i + 1; j < majors.length; j++) {
+      const a = majors[i], b = majors[j];
+      const r = getRel(a, b);
+      if (r.trust >= 35 && !(r.ally && r.fta)) pactPairs.push([a, b, r]);
+    }
+  }
+  if (pactPairs.length) actions.push('strategic_pact');
+
+  const detentePairs = [];
+  for (const r of Object.values(relations)) {
+    if (r.a === pIso || r.b === pIso || !countries[r.a] || !countries[r.b]) continue;
+    if (Array.isArray(r.tariffBy) && r.tariffBy.length) detentePairs.push(r);
+  }
+  const hotCps = CHOKEPOINTS.filter(cp => cp.dis >= 26);
+  if (detentePairs.length || hotCps.length) actions.push('detente');
+
+  if (!actions.length) return;
+  const act = actions[Math.floor(Math.random() * actions.length)];
+
+  if (act === 'trade_war') {
+    const [a, b, r] = tradeWarPairs[Math.floor(Math.random() * tradeWarPairs.length)];
+    r.tariff = 25;
+    r.tariffBy = [a, b];
+    r.trust = clamp(r.trust - 8, -100, 100);
+    r.trade = Number(Math.max(0.5, r.trade * 0.86).toFixed(1));
+    state.market.vix = clamp(state.market.vix + 2, 11, 65);
+    pushMarketHist();
+    spawnTransientArc(a, b, '#f59e0b', 2800);
+    spawnGlobePulse(b, '#f59e0b', 30);
+    spawnGlobeCallout(b, { en: '📦 Trade War!', ko: '📦 관세·무역전쟁!' }, '#f59e0b');
+    pushNews({
+      en: `[Global Trade War] ${countries[a].flag} ${enOf(a)} & ${countries[b].flag} ${enOf(b)} impose mutual +25% tariffs (Trade $${r.trade}B · VIX ${state.market.vix})`,
+      ko: `[글로벌 무역전쟁] ${countries[a].flag} ${nameOf(a)}-${countries[b].flag} ${nameOf(b)}, 상호 +25% 관세 전면전 돌입 (교역 $${r.trade}B · VIX ${state.market.vix})`
+    }, 'economy');
+  } else if (act === 'flashpoint_escalate') {
+    const fp = escFps[Math.floor(Math.random() * escFps.length)];
+    const r = getRel(fp.att, fp.def);
+    r.trust = clamp(r.trust - 18, -100, 100);
+    const cp = CHOKEPOINTS.find(x => x.id === fp.cp);
+    if (cp) cp.dis = clamp(cp.dis + 12, 4, 95);
+    state.market.vix = clamp(state.market.vix + 2, 11, 65);
+    pushMarketHist();
+    spawnTransientArc(fp.att, fp.def, '#f97316', 2800);
+    spawnGlobePulse(fp.def, '#f97316', 32);
+    spawnGlobeCallout(fp.def, { en: '🔥 Flashpoint Crisis!', ko: '🔥 분쟁 위기 고조!' }, '#f97316');
+    pushNews({
+      en: `[Flashpoint Alert] Tensions surge between ${countries[fp.att].flag} ${enOf(fp.att)} & ${countries[fp.def].flag} ${enOf(fp.def)} (Trust ${r.trust}) — clash risk rising`,
+      ko: `[화약고 경보] ${countries[fp.att].flag} ${nameOf(fp.att)}-${countries[fp.def].flag} ${nameOf(fp.def)} 군사 긴장 급등 (신뢰 ${r.trust}) — 충돌 임박 우려`
+    }, 'war');
+  } else if (act === 'sanctions_coalition') {
+    const [w, m, r] = sancOpts[Math.floor(Math.random() * sancOpts.length)];
+    r.sanc.push(m);
+    r.trust = clamp(r.trust - 10, -100, 100);
+    w.sanc = clamp(w.sanc + 8, 0, 100);
+    if (!w.defSup.includes(m)) w.defSup.push(m);
+    spawnTransientArc(m, w.att, '#f43f5e', 2600);
+    spawnGlobeCallout(w.att, { en: '🚫 Sanctions Bloc!', ko: '🚫 제재 연대!' }, '#f43f5e');
+    pushNews({
+      en: `[Sanctions Coalition] ${countries[m].flag} ${enOf(m)} joins war sanctions against ${enOf(w.att)} (War Sanc ${w.sanc})`,
+      ko: `[다자 제재 연대] ${countries[m].flag} ${nameOf(m)}, ${nameOf(w.att)} 규탄 제재망 전격 합류 (전쟁 제재 ${w.sanc})`
+    }, 'diplomacy');
+  } else if (act === 'strategic_pact') {
+    const [a, b, r] = pactPairs[Math.floor(Math.random() * pactPairs.length)];
+    r.trust = clamp(r.trust + 10, -100, 100);
+    r.trade = Number((r.trade * 1.14).toFixed(1));
+    let kindEn = 'Strategic Pact', kindKo = '전략 협정';
+    if (!r.fta && r.trust >= 48) { r.fta = true; kindEn = 'FTA Deal'; kindKo = 'FTA 체결'; }
+    else if (!r.ally && r.trust >= 68) { r.ally = true; kindEn = 'Security Alliance'; kindKo = '안보동맹 격상'; }
+    spawnTransientArc(a, b, '#22d3ee', 2600);
+    spawnGlobeCallout(b, { en: '🤝 Strategic Pact!', ko: '🤝 전략 협정!' }, '#22d3ee');
+    pushNews({
+      en: `[${kindEn}] ${countries[a].flag} ${enOf(a)} & ${countries[b].flag} ${enOf(b)} deepen ties (Trade $${r.trade}B · Trust ${r.trust})`,
+      ko: `[${kindKo}] ${countries[a].flag} ${nameOf(a)}-${countries[b].flag} ${nameOf(b)} 협력 격상 (교역 $${r.trade}B · 신뢰 ${r.trust})`
+    }, 'trade');
+  } else if (act === 'detente') {
+    if (detentePairs.length && (Math.random() < 0.6 || !hotCps.length)) {
+      const r = detentePairs[Math.floor(Math.random() * detentePairs.length)];
+      r.tariff = 0;
+      r.tariffBy = [];
+      r.trust = clamp(r.trust + 12, -100, 100);
+      state.market.vix = clamp(state.market.vix - 2, 11, 65);
+      pushMarketHist();
+      spawnTransientArc(r.a, r.b, '#10b981', 2400);
+      spawnGlobeCallout(r.b, { en: '🕊️ Regional Détente', ko: '🕊️ 역내 긴장 완화' }, '#10b981');
+      pushNews({
+        en: `[Trade Détente] ${countries[r.a].flag} ${enOf(r.a)} & ${countries[r.b].flag} ${enOf(r.b)} halt their tariff battle (VIX ${state.market.vix})`,
+        ko: `[통상 데탕트] ${countries[r.a].flag} ${nameOf(r.a)}-${countries[r.b].flag} ${nameOf(r.b)} 관세전쟁 휴전 합의 (VIX ${state.market.vix})`
+      }, 'diplomacy');
+    } else if (hotCps.length) {
+      const cp = hotCps[Math.floor(Math.random() * hotCps.length)];
+      cp.dis = clamp(cp.dis - 8, 4, 95);
+      state.market.vix = clamp(state.market.vix - 2, 11, 65);
+      pushMarketHist();
+      spawnGlobePulse(cp.lat, cp.lng, '#10b981', 30);
+      spawnGlobeCallout(cp.lat, cp.lng, { en: '🕊️ Regional Détente', ko: '🕊️ 역내 긴장 완화' }, '#10b981');
+      pushNews({
+        en: `[Maritime Détente] Patrol coordination lowers ${cp.nameEn || cp.name} friction to ${cp.dis}%`,
+        ko: `[해상 긴장 완화] 다자 호위 공조로 ${cp.name} 마찰도 ${cp.dis}%로 하락`
+      }, 'diplomacy');
+    }
+  }
+  updateTopHud();
+  renderSidePanels();
 }
 
 // ---------------- 국정과제(Mandate) & 승패/임기 결산 엔딩 모달 ----------------
@@ -4458,12 +4855,25 @@ function stepSimulationDay() {
       const cons = (p.welfare - 10) * 0.07 - (p.incTax - 21) * 0.035 - (p.vat - 12) * 0.04 - realR * 0.08;
       const inv = (23 - p.corpTax) * 0.055 + (p.infra - 3.2) * 0.16 - realR * 0.1;
       const aiBoost = c.tech >= 78 ? (state.market.aiBoom - 65) * 0.008 : 0;
-      const nx = -p.tariff * 0.05 + (c.econIdx === 1 ? 0.35 : 0.1) - (cpDis * (c.eSelf < 65 ? 0.03 : 0.008)) + (isPlayerC && hasTrait('logistics_hub') ? 0.18 : 0) + aiBoost;
+      let retalNxDrag = 0, retalInfPush = 0;
+      if (isPlayerC) {
+        let hostileTradeB = 0;
+        for (const r of Object.values(relations)) {
+          if (r.a !== c.iso3 && r.b !== c.iso3) continue;
+          const other = r.a === c.iso3 ? r.b : r.a;
+          if (r.sanc.includes(other)) hostileTradeB += r.trade;
+          else if (Array.isArray(r.tariffBy) && r.tariffBy.includes(other)) hostileTradeB += r.trade * 0.55;
+        }
+        const retalRatio = hostileTradeB / Math.max(120, c.gdpB);
+        retalNxDrag = -Number(clamp(retalRatio * 2.4, 0, 1.4).toFixed(2));
+        retalInfPush = Number(clamp(retalRatio * 1.5, 0, 1.1).toFixed(2));
+      }
+      const nx = -p.tariff * 0.05 + (c.econIdx === 1 ? 0.35 : 0.1) - (cpDis * (c.eSelf < 65 ? 0.03 : 0.008)) + (isPlayerC && hasTrait('logistics_hub') ? 0.18 : 0) + aiBoost + retalNxDrag;
       c.potGrw = Number(clamp(c.potGrw + (p.infra - 3.2) * 0.01 + (p.edu - 4.2) * 0.007 + lawPot, -1, 8.5).toFixed(2));
       c.grw = Number(clamp(c.grw * 0.72 + (c.potGrw + (cons + inv + nx) * 0.42 + lawDem) * 0.28, -12, 12).toFixed(2));
 
       const oilInf = Math.max(0, state.market.oil - 78) * (c.eSelf < 65 ? 0.025 : 0.004);
-      const impInf = (cpDis * (c.eSelf < 60 ? 0.04 : 0.01) + oilInf + p.tariff * 0.04) * (isPlayerC && hasTrait('energy_sovereign') ? 0.7 : 1);
+      const impInf = (cpDis * (c.eSelf < 60 ? 0.04 : 0.01) + oilInf + p.tariff * 0.04 + retalInfPush) * (isPlayerC && hasTrait('energy_sovereign') ? 0.7 : 1);
       const monBrake = -(p.rate - Math.max(2, c.inf * 0.75)) * 0.15;
       c.inf = Number(clamp(c.inf * 0.78 + (c.inf + (c.grw - c.potGrw) * 0.14 + impInf + monBrake + lawInf) * 0.22, -1.5, 95).toFixed(2));
       c.unemp = Number(clamp(c.unemp - (c.grw - c.potGrw) * 0.1, 1.2, 35).toFixed(1));
@@ -4490,9 +4900,13 @@ function stepSimulationDay() {
       c.cred = (c.isRes && c.debt < 145) || (c.debt < 65 && c.inf < 4) || (isPlayerC && hasTrait('fiscal_model') && c.debt < 105) ? 'AA' : c.debt < 110 && c.inf < 8 ? 'A' : c.inf < 18 ? 'BBB' : 'B';
 
       if (isPlayerC) {
+        const whyGrw = [['잠재성장 기반', c.potGrw], ['민간소비·세제', Number((cons * 0.42).toFixed(2))], ['기업투자·금리', Number((inv * 0.42).toFixed(2))], ['통상·AI·해협', Number((nx * 0.42).toFixed(2))], ['발효 특별법안', Number(lawDem.toFixed(2))]];
+        if (retalNxDrag !== 0) whyGrw.push(['대외 맞제재·보복관세', Number((retalNxDrag * 0.42).toFixed(2))]);
+        const whyInf = [['수요 압력', Number(((c.grw - c.potGrw) * 0.14).toFixed(2))], ['유가·해협·관세 물가', Number(impInf.toFixed(2))], ['기준금리 긴축효과', Number(monBrake.toFixed(2))], ['법안 충격', Number(lawInf.toFixed(2))]];
+        if (retalInfPush > 0) whyInf.push(['보복관세·제재 물가', retalInfPush]);
         c.why = {
-          grw: [['잠재성장 기반', c.potGrw], ['민간소비·세제', Number((cons * 0.42).toFixed(2))], ['기업투자·금리', Number((inv * 0.42).toFixed(2))], ['통상·AI·해협', Number((nx * 0.42).toFixed(2))], ['발효 특별법안', Number(lawDem.toFixed(2))]],
-          inf: [['수요 압력', Number(((c.grw - c.potGrw) * 0.14).toFixed(2))], ['유가·해협·관세 물가', Number(impInf.toFixed(2))], ['기준금리 긴축효과', Number(monBrake.toFixed(2))], ['법안 충격', Number(lawInf.toFixed(2))]],
+          grw: whyGrw,
+          inf: whyInf,
           app: [['성장률 체감', Number((joy * 3).toFixed(1))], ['물가·실업 고통', Number((-pain * 1.9).toFixed(1))], ['조세·동원 부담', Number((-(p.incTax - 21) * 0.5 - p.mob * 5).toFixed(1))], ['전쟁 피로도', Number((-c.warEx * 0.2).toFixed(1))]]
         };
       }
@@ -4640,6 +5054,11 @@ function stepSimulationDay() {
   if (state.daysElapsed - state.lastAmbientDay >= 5) {
     triggerLivingWorldPulse();
   }
+  processAiReactions();
+  const worldAiInterval = state.difficulty === 'hardcore' ? 18 : 24;
+  if (state.daysElapsed === 14 || state.daysElapsed - state.lastWorldAiDay >= worldAiInterval) {
+    stepAutonomousWorldAi();
+  }
   const ultInterval = state.difficulty === 'hardcore' ? 28 : 38;
   if ((state.daysElapsed === 18 || state.daysElapsed - state.lastUltDay >= ultInterval) && state.ultimatums.length < 2) {
     spawnUltimatum();
@@ -4779,6 +5198,7 @@ function evaluateSummitReply(player, target, rel, msg) {
     if (pwr >= 10 && Math.random() * 100 < 48 + pwr) {
       rel.sanc = rel.sanc.filter(x => x !== target.iso3);
       rel.tariff = 0;
+      rel.tariffBy = [];
       rel.trust = clamp(rel.trust - 5, -100, 100);
       pushNews(L(`[Coercive Diplomacy] ${tNm} yields partial trade concessions under ${pNm}'s pressure (Trust -5)`, `[강압 외교] ${tNm}, ${pNm}의 압박에 통상 장벽 일부 양보 (신뢰 -5)`), 'diplomacy');
       return {
@@ -4839,7 +5259,7 @@ function evaluateSummitReply(player, target, rel, msg) {
       rel.trust = clamp(rel.trust + gain, -100, 100);
       const boost = Number(clamp(Math.sqrt(player.gdpB * target.gdpB) * 0.0055, 0.6, 26).toFixed(1));
       rel.trade = Number((rel.trade + boost).toFixed(1));
-      rel.fta = true; rel.tariff = 0; rel.sanc = rel.sanc.filter(x => x !== player.iso3);
+      rel.fta = true; rel.tariff = 0; rel.tariffBy = []; rel.sanc = rel.sanc.filter(x => x !== player.iso3);
       addChronicle(L(`Signed Strategic Supply Chain & FTA with ${tNm} (+$${boost}B)`, `${tNm}와 전략 공급망·FTA 체결 (+$${boost}B)`));
       pushNews(L(`[Trade Deal] ${pNm} & ${tNm} sign Strategic FTA (Trade +$${boost}B · Trust +${gain})`, `[통상 타결] ${pNm}·${tNm} 전략 공급망·FTA 체결 (교역 +$${boost}B · 신뢰 +${gain})`), 'economy');
       return {
@@ -5400,6 +5820,16 @@ function buildForeignHtml() {
     const partners = Object.keys(countries).filter(k => k !== pc.iso3)
       .map(k => ({ c: countries[k], r: getRel(pc.iso3, k) }))
       .sort((a, b) => (b.r.trade + Math.abs(b.r.trust)*0.6) - (a.r.trade + Math.abs(a.r.trust)*0.6)).slice(0, 8);
+    const liveClashes = Object.values(relations)
+      .filter(r => countries[r.a] && countries[r.b] && (r.sanc.length > 0 || (Array.isArray(r.tariffBy) && r.tariffBy.length > 0) || r.trust <= -65))
+      .map(r => {
+        const involvesPlayer = r.a === pc.iso3 || r.b === pc.iso3;
+        const kind = r.sanc.length > 0 ? 'sanc' : (Array.isArray(r.tariffBy) && r.tariffBy.length > 0) ? 'tariff' : 'crisis';
+        const score = (involvesPlayer ? 1000 : 0) + (kind === 'tariff' ? 400 : kind === 'sanc' ? 350 : 200) + Math.min(250, r.trade);
+        return { r, involvesPlayer, kind, score };
+      })
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 4);
     return `
       ${ultBlock}
       <div class="p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)] space-y-2">
@@ -5410,6 +5840,22 @@ function buildForeignHtml() {
             <span class="num font-mono">${r.trust > 0 ? '+'+r.trust : r.trust} · $${r.trade}B</span>
           </button>`).join('')}
       </div>
+      ${liveClashes.length ? `<div class="p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)] space-y-1.5">
+        <div class="font-bold text-[var(--muted-foreground)]">🔥 ${L('Global Trade Wars & Rivalries', '글로벌 무역전쟁·제재 대립')}</div>
+        ${liveClashes.map(({ r, kind }) => {
+          const ca = countries[r.a], cb = countries[r.b];
+          const targetIso = r.a === pc.iso3 ? r.b : r.a;
+          const badge = kind === 'sanc'
+            ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 font-bold whitespace-nowrap shrink-0" style="white-space:nowrap;flex-shrink:0;">🚫 ${L('Sanc', '제재')}</span>`
+            : kind === 'tariff'
+              ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold whitespace-nowrap shrink-0" style="white-space:nowrap;flex-shrink:0;">📦 ${L('Tariff', '관세')}</span>`
+              : `<span class="text-[10px] px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-300 font-bold whitespace-nowrap shrink-0" style="white-space:nowrap;flex-shrink:0;">🔥 ${L('Crisis', '위기')}</span>`;
+          return `<button onclick="selectCountry('${targetIso}', false)" class="w-full flex items-center justify-between gap-2 p-1.5 rounded bg-[var(--card)] border border-[var(--border)] text-left text-[11px]">
+            <span class="truncate min-w-0">${ca.flag} ${cName(ca)} ↔ ${cb.flag} ${cName(cb)}</span>
+            ${badge}
+          </button>`;
+        }).join('')}
+      </div>` : ''}
       <div class="p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)] space-y-1.5">
         <div class="font-bold text-[var(--muted-foreground)]">${L('Global Maritime Chokepoints', '글로벌 해상 초크포인트')}${qTip('choke')}</div>
         ${CHOKEPOINTS.map(cp => `<div class="flex justify-between p-1.5 rounded bg-[var(--card)]"><span>${chokeName(cp)}</span><span class="num font-mono ${cp.dis>=30?'text-[var(--error)] font-bold':''}">${L('Friction', '마찰도')} ${cp.dis}%</span></div>`).join('')}
@@ -5417,6 +5863,12 @@ function buildForeignHtml() {
   }
   const r = getRel(pc.iso3, tc.iso3);
   const sanctioned = r.sanc.includes(pc.iso3);
+  const theirSanc = r.sanc.includes(tc.iso3);
+  const tb = ensureTariffBy(r, r.tariff ? pc.iso3 : null);
+  const myTariff = tb.includes(pc.iso3);
+  const theirTariff = tb.includes(tc.iso3);
+  const aidCost = getAidCost(pc);
+  const aidCd = Math.max(0, (state.aidCooldowns[tc.iso3] || 0) - state.daysElapsed);
   return `
     ${ultBlock}
     <div class="relative overflow-hidden p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)] space-y-2">
@@ -5426,6 +5878,10 @@ function buildForeignHtml() {
           <div class="text-sm font-bold truncate">${tc.flag} ${cName(tc)} <span class="text-[var(--muted-foreground)] font-mono text-xs">${tc.iso3}</span></div>
           <div class="text-[11px] text-[var(--muted-foreground)]">${L('Capital', '수도')} ${cCap(tc)} · ${regimeName(tc.regIdx)}</div>
           <div class="text-[10.5px] text-[var(--muted-foreground)] mt-0.5">${econName(tc.econIdx)} ${r.ally ? `· <span class="text-sky-300 font-bold">🛡️${L('Ally', '동맹')}</span>` : ''} ${r.fta ? `· <span class="text-emerald-300 font-bold">📦FTA${qTip('fta')}</span>` : ''}</div>
+          ${(theirSanc || theirTariff) ? `<div class="flex flex-wrap gap-1 mt-1">
+            ${theirSanc ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-rose-300 font-bold whitespace-nowrap shrink-0" style="white-space:nowrap;flex-shrink:0;">🚫 ${L('Sanctioning Us', '대우리 제재중')}</span>` : ''}
+            ${theirTariff ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 font-bold whitespace-nowrap shrink-0" style="white-space:nowrap;flex-shrink:0;">📦 ${L('Counter-Tariff +25%', '대우리 맞관세')}</span>` : ''}
+          </div>` : ''}
           <button onclick="selectCountry('${pc.iso3}', false)" class="mt-1.5 px-2 py-0.5 rounded bg-[var(--secondary)] text-[10.5px]">${L('Return Home', '자국 복귀')}</button>
         </div>
         ${buildTrustGaugeSvg(r.trust)}
@@ -5448,8 +5904,8 @@ function buildForeignHtml() {
       </button>
       <div class="grid grid-cols-2 gap-1.5">
         <button onclick="actSanction('${tc.iso3}')" class="py-2 rounded bg-[var(--secondary)] border border-[var(--border)] font-semibold">${sanctioned ? L('Lift Sanctions', '경제 제재 해제') : L('Impose Sanctions', '경제·수출 제재')}</button>
-        <button onclick="actTariff('${tc.iso3}')" class="py-2 rounded bg-[var(--secondary)] border border-[var(--border)] font-semibold">${r.tariff ? L('Lift +25% Tariff', '+25% 관세 철회') : L('+25% Tariff', '+25% 보복관세')}</button>
-        <button onclick="actAid('${tc.iso3}')" class="py-2 rounded bg-[var(--secondary)] border border-[var(--border)] font-semibold">${L('Arms & Logistics Aid', '전략 군수 지원')}</button>
+        <button onclick="actTariff('${tc.iso3}')" class="py-2 rounded bg-[var(--secondary)] border border-[var(--border)] font-semibold">${myTariff ? L('Lift +25% Tariff', '+25% 관세 철회') : L('+25% Tariff', '+25% 보복관세')}</button>
+        <button onclick="actAid('${tc.iso3}')" class="py-2 px-1 rounded bg-[var(--secondary)] border border-[var(--border)] font-semibold text-[11px] ${aidCd > 0 ? 'opacity-65' : ''}">${aidCd > 0 ? L(`Arms Aid (CD ${aidCd}d)`, `군수지원 (${aidCd}일)`) : L(`Arms Aid (-$${aidCost.fx}B · -${aidCost.pcap}Cap)`, `군수지원 (-$${aidCost.fx}B · 자본-${aidCost.pcap})`)}</button>
         <button onclick="actWar('${tc.iso3}')" class="py-2 rounded border border-rose-500/40 text-rose-400 font-semibold">⚔️ ${L('Launch Military Op', '군사 작전 개시')}</button>
       </div>
       <button onclick="openCovertModal('${tc.iso3}')" class="w-full py-2 rounded-lg bg-[var(--card)] border border-amber-500/45 text-amber-300 font-bold">
@@ -5500,11 +5956,11 @@ function buildWarHtml() {
         <p class="text-[11px] text-[var(--muted-foreground)] leading-relaxed m-0">${warReport(w)}</p>
         ${inWar ? `
           <div class="grid grid-cols-3 gap-1">
-            ${[['offensive', L('Offensive', '총공세')],['defense', L('Defense', '종심방어')],['attrition', L('Attrition', '소모전')]].map(([k,lb]) => `<button onclick="setWarPos(${realIdx},'${k}')" class="py-1.5 rounded bg-[var(--secondary)] border border-[var(--border)] font-semibold">${lb}</button>`).join('')}
+            ${(() => { const curPos = w.att === state.playerIso ? w.attPos : w.defPos; return [['offensive', L('Offensive', '총공세')],['defense', L('Defense', '종심방어')],['attrition', L('Attrition', '소모전')]].map(([k,lb]) => `<button onclick="setWarPos(${realIdx},'${k}')" class="py-1.5 rounded border border-[var(--border)] font-semibold ${curPos === k ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'bg-[var(--secondary)]'}">${lb}</button>`).join(''); })()}
           </div>
           <button onclick="openPeaceTreatyModal(${realIdx})" class="w-full py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-bold">🕊️ ${L('Open Peace Treaty Negotiation Table', '다항목 종전·평화조약 협상 테이블 열기')}</button>` : `
           <div class="grid grid-cols-2 gap-1.5">
-            <button onclick="actAid('${w.def}')" class="py-1.5 rounded bg-[var(--secondary)] border border-[var(--border)] font-semibold">${L(`Aid ${cName(def)}`, `${cName(def)} 군수지원`)}</button>
+            ${(() => { const aidCd = Math.max(0, (state.aidCooldowns[w.def] || 0) - state.daysElapsed); const aidCost = getAidCost(countries[state.playerIso]); return `<button onclick="actAid('${w.def}')" class="py-1.5 px-1 rounded bg-[var(--secondary)] border border-[var(--border)] font-semibold text-[11px] ${aidCd > 0 ? 'opacity-65' : ''}">${aidCd > 0 ? L(`Aid ${cName(def)} (${aidCd}d)`, `${cName(def)} (${aidCd}일)`) : L(`Aid ${cName(def)} (-$${aidCost.fx}B)`, `${cName(def)} (-$${aidCost.fx}B)`)}</button>`; })()}
             <button onclick="actSanction('${w.att}')" class="py-1.5 rounded bg-[var(--secondary)] border border-[var(--border)] font-semibold">${L(`Sanction ${cName(att)}`, `${cName(att)} 제재개입`)}</button>
           </div>`}
       </div>`;
@@ -5549,38 +6005,119 @@ window.onPolicySlide = (key, val) => {
 };
 
 window.actSanction = iso => {
-  const r = getRel(state.playerIso, iso);
-  const idx = r.sanc.indexOf(state.playerIso);
+  const pc = countries[state.playerIso], tc = countries[iso];
+  if (!pc || !tc || iso === pc.iso3) return;
+  const r = getRel(pc.iso3, iso);
+  const pEn = COUNTRY_EN[pc.iso3] || pc.nameKo, tEn = COUNTRY_EN[iso] || tc.nameKo;
+  const idx = r.sanc.indexOf(pc.iso3);
   if (idx >= 0) {
-    r.sanc.splice(idx, 1); r.trust = clamp(r.trust + 10, -100, 100);
-    SFX.play('stamp'); spawnGlobeCallout(iso, L('🕊️ Sanctions Lifted', '🕊️ 제재 해제'), '#10b981');
-    pushNews(L(`${cName(state.playerIso)} lifts economic sanctions on ${cName(iso)}`, `${cName(state.playerIso)}, 대${cName(iso)} 경제 제재 해제`), 'diplomacy');
+    r.sanc.splice(idx, 1);
+    r.trust = clamp(r.trust + 10, -100, 100);
+    for (const w of wars) if (w.active && w.att === iso) w.sanc = clamp(w.sanc - 8, 0, 100);
+    if (r.sanc.includes(iso)) scheduleAiReaction(iso, 'reciprocal_unsanction', 3 + Math.floor(Math.random() * 3));
+    SFX.play('stamp');
+    spawnGlobeCallout(iso, { en: '🕊️ Sanctions Lifted', ko: '🕊️ 제재 해제' }, '#10b981');
+    pushNews({ en: `${pEn} lifts economic sanctions on ${tEn}`, ko: `${pc.nameKo}, 대${tc.nameKo} 경제 제재 해제` }, 'diplomacy');
   } else {
-    r.sanc.push(state.playerIso); r.trust = clamp(r.trust - 22, -100, 100); r.trade = Number((r.trade * 0.5).toFixed(1));
-    SFX.play('stamp'); spawnGlobePulse(iso, '#f43f5e', 34); spawnGlobeCallout(iso, L('🚫 Sanctioned', '🚫 경제 제재'), '#f43f5e');
-    pushNews(L(`${cName(state.playerIso)} imposes financial & export sanctions on ${cName(iso)}`, `${cName(state.playerIso)}, ${cName(iso)} 대상 금융·수출통제 제재 발동`), 'diplomacy');
+    r.sanc.push(pc.iso3);
+    r.trust = clamp(r.trust - 22, -100, 100);
+    r.trade = Number(Math.max(0.2, r.trade * 0.5).toFixed(1));
+    for (const w of wars) if (w.active && w.att === iso) w.sanc = clamp(w.sanc + 10, 0, 100);
+    if (tc.gdpB >= 120 || r.trade >= 8 || tc.milIdx >= 55) {
+      scheduleAiReaction(iso, 'counter_sanction', 2 + Math.floor(Math.random() * 3));
+    }
+    const allyBacklash = AI_MAJOR_POWERS.find(k => k !== pc.iso3 && k !== iso && countries[k] && getRel(k, iso).ally && !getRel(k, pc.iso3).ally);
+    if (allyBacklash) {
+      getRel(pc.iso3, allyBacklash).trust = clamp(getRel(pc.iso3, allyBacklash).trust - 6, -100, 100);
+    }
+    SFX.play('stamp');
+    spawnGlobePulse(iso, '#f43f5e', 34);
+    spawnGlobeCallout(iso, { en: '🚫 Sanctioned', ko: '🚫 경제 제재' }, '#f43f5e');
+    pushNews({ en: `${pEn} imposes financial & export sanctions on ${tEn}`, ko: `${pc.nameKo}, ${tc.nameKo} 대상 금융·수출통제 제재 발동` }, 'diplomacy');
   }
   selectCountry(iso, false);
 };
 window.actTariff = iso => {
-  const r = getRel(state.playerIso, iso);
-  r.tariff = r.tariff ? 0 : 25; r.trust = clamp(r.trust + (r.tariff ? -14 : 8), -100, 100);
-  SFX.play('stamp'); spawnGlobeCallout(iso, r.tariff ? L('📦 Tariff +25%', '📦 관세 +25%') : L('📦 Tariff Lifted', '📦 관세 철회'), '#f59e0b');
-  pushNews(L(`${cName(state.playerIso)} ${r.tariff ? 'imposes +25% retaliatory tariff on' : 'lifts retaliatory tariff on'} ${cName(iso)}`, `${cName(state.playerIso)}, ${cName(iso)} 대상 ${r.tariff ? '+25% 보복관세 부과' : '보복관세 철회'}`), 'economy');
-  renderSidePanels();
+  const pc = countries[state.playerIso], tc = countries[iso];
+  if (!pc || !tc || iso === pc.iso3) return;
+  const r = getRel(pc.iso3, iso);
+  const pEn = COUNTRY_EN[pc.iso3] || pc.nameKo, tEn = COUNTRY_EN[iso] || tc.nameKo;
+  const tb = ensureTariffBy(r, r.tariff ? pc.iso3 : null);
+  const hasMine = tb.includes(pc.iso3);
+  if (hasMine) {
+    r.tariffBy = tb.filter(x => x !== pc.iso3);
+    r.tariff = r.tariffBy.length ? 25 : 0;
+    r.trust = clamp(r.trust + 8, -100, 100);
+    if (r.tariffBy.includes(iso)) scheduleAiReaction(iso, 'reciprocal_untariff', 2 + Math.floor(Math.random() * 3));
+    SFX.play('stamp');
+    spawnGlobeCallout(iso, { en: '📦 Tariff Lifted', ko: '📦 관세 철회' }, '#10b981');
+    pushNews({ en: `${pEn} lifts retaliatory tariff on ${tEn}`, ko: `${pc.nameKo}, ${tc.nameKo} 대상 보복관세 철회` }, 'economy');
+  } else {
+    tb.push(pc.iso3);
+    r.tariff = 25;
+    r.trust = clamp(r.trust - 14, -100, 100);
+    r.trade = Number(Math.max(0.2, r.trade * 0.85).toFixed(1));
+    if (tc.gdpB >= 150 || r.trade >= 8) {
+      scheduleAiReaction(iso, 'counter_tariff', 2 + Math.floor(Math.random() * 3));
+    }
+    SFX.play('stamp');
+    spawnGlobeCallout(iso, { en: '📦 Tariff +25%', ko: '📦 관세 +25%' }, '#f59e0b');
+    pushNews({ en: `${pEn} imposes +25% retaliatory tariff on ${tEn}`, ko: `${pc.nameKo}, ${tc.nameKo} 대상 +25% 보복관세 부과` }, 'economy');
+  }
+  updateTopHud(); renderSidePanels();
 };
 window.actAid = iso => {
-  countries[iso].ammo = clamp(countries[iso].ammo + 12, 10, 98);
-  const r = getRel(state.playerIso, iso); r.trust = clamp(r.trust + 16, -100, 100);
-  for (const w of wars) if (w.active && w.def === iso && !w.defSup.includes(state.playerIso)) w.defSup.push(state.playerIso);
-  SFX.play('gavel'); spawnGlobePulse(iso, '#10b981', 34); spawnGlobeCallout(iso, L('🛡️ Arms Aid', '🛡️ 군수 지원'), '#10b981');
-  spawnTransientArc(state.playerIso, iso, '#10b981');
-  pushNews(L(`${cName(state.playerIso)} ships strategic arms & air-defense aid to ${cName(iso)}`, `${cName(state.playerIso)}, ${cName(iso)}에 전략 무기·방공 군수지원 패키지 공급`), 'war');
-  renderSidePanels();
+  const pc = countries[state.playerIso], tc = countries[iso];
+  if (!pc || !tc || iso === pc.iso3) return;
+  const cost = getAidCost(pc);
+  const cdLeft = Math.max(0, (state.aidCooldowns[iso] || 0) - state.daysElapsed);
+  if (cdLeft > 0) {
+    showToast(L(`⏳ Arms aid to ${cName(tc)} on cooldown (${cdLeft}d left).`, `⏳ ${tc.nameKo} 군수지원 쿨타임 중 (${cdLeft}일 남음).`), 'warn');
+    return;
+  }
+  if (pc.fxB < cost.fx) {
+    showToast(L(`Requires $${cost.fx}B FX Reserves!`, `외환보유고 $${cost.fx}B가 필요합니다!`), 'danger');
+    return;
+  }
+  if (pc.pcap < cost.pcap) {
+    showToast(L(`Requires ${cost.pcap} Political Capital!`, `정치적 자본 ${cost.pcap}이 필요합니다!`), 'danger');
+    return;
+  }
+  pc.fxB = Number((pc.fxB - cost.fx).toFixed(1));
+  pc.pcap = clamp(pc.pcap - cost.pcap, 0, 100);
+  pc.fisc = Number((pc.fisc - cost.fisc).toFixed(2));
+  state.aidCooldowns[iso] = state.daysElapsed + cost.cd;
+  tc.ammo = clamp(tc.ammo + 12, 10, 98);
+  const r = getRel(pc.iso3, iso);
+  r.trust = clamp(r.trust + 12, -100, 100);
+  const pEn = COUNTRY_EN[pc.iso3] || pc.nameKo, tEn = COUNTRY_EN[iso] || tc.nameKo;
+  for (const w of wars) {
+    if (!w.active) continue;
+    let oppIso = null;
+    if (w.def === iso) {
+      if (!w.defSup.includes(pc.iso3)) w.defSup.push(pc.iso3);
+      oppIso = w.att;
+    } else if (w.att === iso) {
+      if (!w.attSup.includes(pc.iso3)) w.attSup.push(pc.iso3);
+      oppIso = w.def;
+    }
+    if (oppIso && oppIso !== pc.iso3 && countries[oppIso]) {
+      getRel(pc.iso3, oppIso).trust = clamp(getRel(pc.iso3, oppIso).trust - 12, -100, 100);
+      scheduleAiReaction(oppIso, 'proxy_blowback', 3 + Math.floor(Math.random() * 3), { enemyIso: iso });
+    }
+  }
+  SFX.play('gavel');
+  spawnGlobePulse(iso, '#10b981', 34);
+  spawnGlobeCallout(iso, { en: '🛡️ Arms Aid', ko: '🛡️ 군수 지원' }, '#10b981');
+  spawnTransientArc(pc.iso3, iso, '#10b981');
+  pushNews({ en: `${pEn} ships strategic arms aid to ${tEn} (-$${cost.fx}B FX · -${cost.pcap} Cap)`, ko: `${pc.nameKo}, ${tc.nameKo}에 전략 군수지원 패키지 공급 (-$${cost.fx}B 외환 · 자본-${cost.pcap})` }, 'war');
+  showToast(L(`🛡️ Arms aid sent to ${tEn} (CD ${cost.cd}d)`, `🛡️ ${tc.nameKo} 군수지원 완료 (쿨타임 ${cost.cd}일)`), 'success');
+  updateTopHud(); renderSidePanels(); saveGame(true);
 };
 window.actWar = iso => {
   if (wars.some(w => w.active && ((w.att === state.playerIso && w.def === iso) || (w.att === iso && w.def === state.playerIso)))) return;
   const pc = countries[state.playerIso], tc = countries[iso];
+  if (!pc || !tc || iso === pc.iso3) return;
   const sup = ['USA','GBR','FRA','DEU','CHN','RUS'].filter(k => k !== pc.iso3 && k !== iso && (getRel(k, iso).ally || getRel(k, iso).trust >= 65));
   const pcEn = COUNTRY_EN[pc.iso3] || pc.nameKo, tcEn = COUNTRY_EN[tc.iso3] || tc.nameKo;
   wars.unshift({
@@ -5590,21 +6127,27 @@ window.actWar = iso => {
     report: `개전 초기: ${pc.nameKo}의 작전 개시에 맞서 ${tc.nameKo}(본토 수호 국민성 ${tc.homeRes})이 방어선을 구축했습니다.`,
     reportEn: `Opening Phase: Facing ${pcEn}'s offensive, ${tcEn} (homeland resolve ${tc.homeRes}) established defensive lines.`
   });
+  sup.slice(0, 2).forEach(allyIso => {
+    scheduleAiReaction(allyIso, 'ally_war_backlash', 2 + Math.floor(Math.random() * 3), { targetIso: iso });
+  });
   SFX.play('war');
   spawnGlobePulse(iso, '#ef4444', 56);
   spawnTransientArc(pc.iso3, iso, '#ef4444');
-  spawnGlobeCallout(iso, L('⚔️ War Declared!', '⚔️ 전면 개전!'), '#ef4444');
+  spawnGlobeCallout(iso, { en: '⚔️ War Declared!', ko: '⚔️ 전면 개전!' }, '#ef4444');
   state.layer = 'security'; state.rightTab = 'war'; renderLegend();
   if (window.innerWidth < 768) openMobileTab('war');
   addChronicle(L(`Launched military operation against ${cName(tc)}`, `${cName(tc)} 대상 군사 작전 개시`));
-  pushNews(L(`[BREAKING WAR] Armed conflict erupts between ${cName(pc)} and ${cName(tc)}`, `[긴급 개전] ${cName(pc)}-${cName(tc)} 무력 충돌 발발`), 'war');
+  pushNews({ en: `[BREAKING WAR] Armed conflict erupts between ${pcEn} and ${tcEn}`, ko: `[긴급 개전] ${pc.nameKo}-${tc.nameKo} 무력 충돌 발발` }, 'war');
   updateTopHud(); renderSidePanels();
 };
 window.setWarPos = (idx, pos) => {
   const w = wars[idx]; if (!w) return;
+  const pc = countries[state.playerIso];
+  const pEn = COUNTRY_EN[pc.iso3] || pc.nameKo;
   if (w.att === state.playerIso) w.attPos = pos; else w.defPos = pos;
-  const posLbl = pos === 'offensive' ? L('All-Out Offensive', '총공세') : pos === 'defense' ? L('Defense in Depth', '종심방어') : L('War of Attrition', '소모전');
-  pushNews(L(`${cName(state.playerIso)} shifts wartime posture to "${posLbl}"`, `${cName(state.playerIso)}, 전시 작전 기조를 "${posLbl}"(으)로 전환`), 'war');
+  const posEn = pos === 'offensive' ? 'All-Out Offensive' : pos === 'defense' ? 'Defense in Depth' : 'War of Attrition';
+  const posKo = pos === 'offensive' ? '총공세' : pos === 'defense' ? '종심방어' : '소모전';
+  pushNews({ en: `${pEn} shifts wartime posture to "${posEn}"`, ko: `${pc.nameKo}, 전시 작전 기조를 "${posKo}"(으)로 전환` }, 'war');
   renderSidePanels();
 };
 
@@ -5886,7 +6429,8 @@ const WHY_LABELS_EN = {
   '잠재성장 기반': 'Potential Growth Base', '민간소비·세제': 'Private Consumption & Tax', '기업투자·금리': 'Corporate Investment & Rates',
   '통상·AI·해협': 'Trade, AI Boom & Straits', '발효 특별법안': 'Active Special Bills',
   '수요 압력': 'Demand-Pull Pressure', '유가·해협·관세 물가': 'Oil, Strait & Tariff CPI', '기준금리 긴축효과': 'Monetary Tightening Effect', '법안 충격': 'Legislative Impact',
-  '성장률 체감': 'Growth Sentiment', '물가·실업 고통': 'CPI & Unemployment Misery', '조세·동원 부담': 'Tax & Mobilization Burden', '전쟁 피로도': 'War Exhaustion'
+  '성장률 체감': 'Growth Sentiment', '물가·실업 고통': 'CPI & Unemployment Misery', '조세·동원 부담': 'Tax & Mobilization Burden', '전쟁 피로도': 'War Exhaustion',
+  '대외 맞제재·보복관세': 'Foreign Counter-Sanctions & Tariffs', '보복관세·제재 물가': 'Retaliatory Tariff & Sanction CPI'
 };
 const whyLabel = lbl => (LANG === 'en' ? (WHY_LABELS_EN[lbl] || lbl) : lbl);
 
@@ -5944,7 +6488,7 @@ window.openPeaceTreatyModal = warIdx => {
     const termsKo = ['현 전선 동결'], termsEn = ['Frontline Freeze'];
     if (tRep) { const pay = Number((opp.gdpB * 0.015).toFixed(1)); pc.fxB = Number((pc.fxB + pay).toFixed(1)); termsKo.push(`전쟁배상금 +$${pay}B`); termsEn.push(`War Reparations +$${pay}B`); }
     if (tDmz) { pc.stab = clamp(pc.stab + 6, 10, 96); termsKo.push('비무장 완충지대 설정'); termsEn.push('DMZ Buffer Established'); }
-    if (tSanc) { r.sanc = []; r.trade = Number((r.trade + 6).toFixed(1)); termsKo.push('상호 제재 전면 해제'); termsEn.push('Mutual Sanctions Lifted'); }
+    if (tSanc) { r.sanc = []; r.tariff = 0; r.tariffBy = []; r.trade = Number((r.trade + 6).toFixed(1)); termsKo.push('상호 제재 전면 해제'); termsEn.push('Mutual Sanctions Lifted'); }
     if (tRes) { pc.eSelf = clamp(pc.eSelf + 12, 5, 200); termsKo.push('전략 자원·항만 이용권 확보'); termsEn.push('Strategic Port & Resource Access'); }
     r.trust = clamp(r.trust + 24, -100, 100);
     w.report = `[평화조약 체결] ${termsKo.join(' · ')} 조건으로 종전 합의 완료.`;
@@ -6106,7 +6650,7 @@ window.startScenario = scId => {
   state.marketHist = [{ oil: state.market.oil - 3, vix: Math.max(12, state.market.vix - 2) }, { oil: state.market.oil, vix: state.market.vix }];
   state.advisorTrust = { econ: 74, sec: 76, pol: 72, dip: 75 };
   state.summitLogs = {}; state.summitMeta = {};
-  state.chronicle = []; state.news = []; state.ultimatums = []; state.hotspots = []; state.seenEvents = []; state.seenUlts = []; state.storyQueue = []; state.cardCooldowns = {}; state.activePreset = null; state.lastHotspotDay = 0; state.lastAmbientDay = 0; state.lastWaveId = ''; state.projects = []; state.traits = []; state.factionStress = {};
+  state.chronicle = []; state.news = []; state.ultimatums = []; state.hotspots = []; state.seenEvents = []; state.seenUlts = []; state.storyQueue = []; state.pendingReactions = []; state.aidCooldowns = {}; state.lastWorldAiDay = 0; state.cardCooldowns = {}; state.activePreset = null; state.lastHotspotDay = 0; state.lastAmbientDay = 0; state.lastWaveId = ''; state.projects = []; state.traits = []; state.factionStress = {};
   state.nukeProg = 0; state.nukeDetected = false; state.covertSuccess = 0;
   state.ended = false; state.endless = false;
   state.mandates = generateMandates(curIso);
